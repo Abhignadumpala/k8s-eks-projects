@@ -834,3 +834,43 @@ It contains the AWS account ID. It's passed at install time (`--set` / the Argo 
 
 **Q6. What does `helm upgrade --reuse-values --set x=true` do?**
 Upgrades the release, keeping all previous values and changing only `x`.
+
+---
+
+## 📝 Summary: what we did in Step 03 ✅
+
+**One line:** installed the AWS Load Balancer Controller with Helm, deployed our 3-tier app with our own Helm chart, reached it from the internet through an ALB, and proved MySQL's data survives a Pod restart because it lives on an EBS disk.
+
+### Flow
+
+```
+Terraform (Step 01 apply)          Helm (Task 3)                 Helm (Task 5)
+IAM role + Pod Identity ──badge──► LB Controller Pods ◄─watches── Ingress (our chart)
+                                         │
+                                         ▼ creates
+Internet ──► ALB ──► frontend ×2 ──► backend ×2 ──► mysql-0 ──► EBS gp3 5Gi
+            (public subnets)   (all on the 2 tainted app nodes, 2 AZs)
+```
+
+### Tasks
+
+| Task | What we did | Status |
+|---|---|---|
+| 1 | LB Controller IAM policy + role + Pod Identity association (Terraform, the "+4") | ✅ |
+| 2 | Cloned the repo on the bastion, saved `$ECR` in `~/.bashrc` | ✅ |
+| 3 | Installed the AWS Load Balancer Controller 3.6.3 (Helm): `READY 2/2`, credentials from the **Pod Identity agent** | ✅ |
+| 4 | Created the `three-tier` namespace (PSS `restricted`) + `mysql-secret` with random passwords | ✅ |
+| 5 | Installed our chart: 2 frontend + 2 backend + `mysql-0`, all `1/1`; PVC `data-mysql-0` Bound to EBS gp3 5Gi | ✅ |
+| 6 | ALB answered `/api/health` → `{"status":"ok","version":"v1"}`; added 2 tasks; deleted `mysql-0` → back in 21 s, both tasks still there | ✅ |
+
+### What I saw
+
+- **Readiness probe in action:** the backend stayed `0/1` until MySQL was ready (39 s), then turned `1/1`. Same after deleting `mysql-0`.
+- **Taint works:** every app Pod landed on the 2 app nodes, spread over 2 AZs.
+- **Data survives:** `/api/tasks` returned the same 2 tasks (id 1, id 2) before and after the MySQL Pod was deleted.
+
+### Interview one-liners
+
+- "Terraform gives the controller its IAM role through Pod Identity; Helm installs the controller; the Ingress makes it create the ALB."
+- "MySQL runs as a StatefulSet with a PVC, so a new Pod reattaches the same EBS volume and no data is lost."
+- "The readiness probe keeps the backend out of the Service until the database answers."
