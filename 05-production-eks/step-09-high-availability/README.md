@@ -429,15 +429,19 @@ Task 7  Drain a node: the app stays up           🖥️
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:** which node and AZ is each Pod on?
+Which node and AZ is each Pod on? List the nodes with their role and AZ:
 
 ```bash
 kubectl get nodes -L role,topology.kubernetes.io/zone
 ```
 
+List the Pods with their node:
+
 ```bash
 kubectl get pods -n three-tier -o wide
 ```
+
+List the PodDisruptionBudgets:
 
 ```bash
 kubectl get pdb -n three-tier
@@ -451,7 +455,7 @@ kubectl get pdb -n three-tier
 
 📍 **Where:** 💻 Terminal (laptop)
 
-▶️ **Do:** Spot needs an AWS service role, created once per account (an error saying it already exists is fine):
+Spot needs an AWS service role, created once per account. Create it:
 
 ```bash
 aws iam create-service-linked-role --aws-service-name spot.amazonaws.com
@@ -462,6 +466,8 @@ In `terraform/terraform.tfvars`:
 ```hcl
 enable_karpenter        = true  # Step 09
 ```
+
+Go to the terraform folder and create the Karpenter resources (type `yes` when asked):
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/terraform && terraform init && terraform apply
@@ -483,19 +489,25 @@ terraform output karpenter_queue_name && terraform output karpenter_node_role_na
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Get the latest code on the bastion:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
 
+Add the metrics-server Helm chart repo and download its chart list:
+
 ```bash
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server && helm repo update
 ```
 
+Install metrics-server (it measures CPU and memory):
+
 ```bash
 helm install metrics-server metrics-server/metrics-server --version 3.14.0 -n kube-system --wait
 ```
+
+Check it measures the nodes:
 
 ```bash
 kubectl top nodes
@@ -509,7 +521,7 @@ Turn on HPA in the chart:
 cd ~/k8s-eks-projects/05-production-eks && helm upgrade three-tier ./helm/three-tier -n three-tier --reuse-values --set autoscaling.enabled=true
 ```
 
-✅ **Check:**
+✅ **Check:** does the HPA exist?
 
 ```bash
 kubectl get hpa -n three-tier
@@ -523,13 +535,13 @@ kubectl get hpa -n three-tier
 
 📍 **Where:** 🖥️ Bastion (open a **second** ssh window to watch)
 
-▶️ **Do (window 2):**
+**Window 2:** watch the HPA:
 
 ```bash
 kubectl get hpa -n three-tier -w
 ```
 
-▶️ **Do (window 1):**
+**Window 1:** start the load test:
 
 ```bash
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/k8s/loadtest.yaml
@@ -555,7 +567,7 @@ kubectl delete -f ~/k8s-eks-projects/05-production-eks/platform/k8s/loadtest.yam
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Install Karpenter with Helm:
 
 ```bash
 helm install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.15.3 -n kube-system -f ~/k8s-eks-projects/05-production-eks/platform/values/karpenter.yaml --wait
@@ -563,17 +575,21 @@ helm install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.15.3
 
 > `Error: ... 403 Forbidden` from public.ecr.aws? Run `helm registry logout public.ecr.aws` and retry.
 
+Create the NodePool and EC2NodeClass (what kind of nodes Karpenter may launch):
+
 ```bash
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/karpenter/nodepool.yaml
 ```
 
-✅ **Check:**
+✅ **Check:** are the Karpenter Pods running?
 
 ```bash
 kubectl get pods -n kube-system -l app.kubernetes.io/name=karpenter
 ```
 
 > ✅ 2 Pods `Running` on system nodes.
+
+Do the NodePool and EC2NodeClass exist?
 
 ```bash
 kubectl get ec2nodeclass,nodepool
@@ -587,21 +603,25 @@ kubectl get ec2nodeclass,nodepool
 
 📍 **Where:** 🖥️ Bastion (2 windows)
 
-▶️ **Do (window 2):**
+**Window 2:** watch the nodes:
 
 ```bash
 kubectl get nodes -L role,karpenter.sh/capacity-type,node.kubernetes.io/instance-type -w
 ```
 
-▶️ **Do (window 1):** ask for 4 CPUs more than the app nodes have:
+**Window 1:** ask for 4 CPUs more than the nodes have. Create the namespace:
 
 ```bash
 kubectl create namespace loadtest --dry-run=client -o yaml | kubectl apply -f -
 ```
 
+Create the `inflate` Deployment and scale it to 4 Pods:
+
 ```bash
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/karpenter/inflate.yaml && kubectl scale deploy inflate -n loadtest --replicas=4
 ```
+
+See where the Pods are:
 
 ```bash
 kubectl get pods -n loadtest -o wide
@@ -609,13 +629,15 @@ kubectl get pods -n loadtest -o wide
 
 > Some `inflate` Pods are `Pending`.
 
+See the new node Karpenter is creating:
+
 ```bash
 kubectl get nodeclaims
 ```
 
 ✅ **Check:** within ~1 minute a **NodeClaim** appears, then a new node with `role=app`, `CAPACITY-TYPE spot`, and the Pending Pods move to `Running` on it.
 
-See Karpenter's decision:
+See Karpenter's decision in its logs:
 
 ```bash
 kubectl logs -n kube-system -l app.kubernetes.io/name=karpenter --tail=30 | grep -E "launched|registered|computed new nodeclaim"
@@ -637,21 +659,25 @@ kubectl scale deploy inflate -n loadtest --replicas=0
 
 **Why:** this is exactly what happens during an EKS upgrade.
 
-▶️ **Do (window 2):** call the app every second:
+**Window 2:** call the app every second:
 
 ```bash
 URL=http://$(kubectl get ingress frontend -n three-tier -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')/api/health; while true; do date +%T; curl -s -m 2 -o /dev/null -w "%{http_code}\n" $URL; sleep 1; done
 ```
 
-▶️ **Do (window 1):** pick the app node that does **not** run MySQL (MySQL has only 1 copy, see the note below):
+**Window 1:** find the node MySQL runs on:
 
 ```bash
 MYSQL_NODE=$(kubectl get pod mysql-0 -n three-tier -o jsonpath='{.spec.nodeName}') && echo "mysql runs on $MYSQL_NODE"
 ```
 
+Pick the other app node (not MySQL's):
+
 ```bash
 NODE=$(kubectl get nodes -l role=app,eks.amazonaws.com/nodegroup -o jsonpath='{.items[*].metadata.name}' | tr ' ' '\n' | grep -v "$MYSQL_NODE" | head -1) && echo "draining $NODE"
 ```
+
+Empty that node (move its Pods away safely):
 
 ```bash
 kubectl drain $NODE --ignore-daemonsets --delete-emptydir-data

@@ -388,11 +388,13 @@ Task 7  Safe rollout: Audit → Deny             🖥️  (namespace policy-lab)
 
 📍 **Where:** 📝 VS Code → 💻 Terminal in `05-production-eks/terraform`
 
-▶️ **Do:** in `terraform.tfvars`:
+In `terraform.tfvars`:
 
 ```hcl
 enable_kyverno_ecr      = true  # Step 07
 ```
+
+Create the IAM role that lets Kyverno read signatures from ECR (type `yes` when asked):
 
 ```bash
 terraform apply
@@ -406,21 +408,25 @@ terraform apply
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Get the latest code on the bastion:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
 
+Add the Kyverno Helm chart repo and download its chart list:
+
 ```bash
 helm repo add kyverno https://kyverno.github.io/kyverno && helm repo update
 ```
+
+Install Kyverno with Helm:
 
 ```bash
 helm install kyverno kyverno/kyverno --version 3.10.0 -n kyverno --create-namespace
 ```
 
-✅ **Check:**
+✅ **Check:** are the Kyverno Pods running?
 
 ```bash
 kubectl get pods -n kyverno
@@ -434,17 +440,19 @@ kubectl get pods -n kyverno
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Go to the policies folder:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/platform/policies
 ```
 
+Apply the 4 policies, filling in your account ID:
+
 ```bash
 for f in restrict-registries disallow-latest-tag require-resources disallow-aws-keys; do envsubst '${ACCOUNT_ID}' < $f.yaml | kubectl apply -f -; done
 ```
 
-✅ **Check:**
+✅ **Check:** are the 4 policies there?
 
 ```bash
 kubectl get validatingpolicies
@@ -464,13 +472,13 @@ kubectl get validatingpolicy restrict-image-registries -o jsonpath='{.spec.valid
 
 📍 **Where:** 🖥️ Bastion, in `platform/k8s`
 
-▶️ **Do:**
+Go to the folder with the test Pod file:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/platform/k8s
 ```
 
-**Test 1: image from Docker Hub with `:latest`**
+**Test 1: image from Docker Hub with `:latest`.** Try to create the Pod (it must be blocked):
 
 ```bash
 TEST_IMAGE=nginx:latest envsubst < policy-test-pod.yaml | kubectl apply -f -
@@ -478,7 +486,7 @@ TEST_IMAGE=nginx:latest envsubst < policy-test-pod.yaml | kubectl apply -f -
 
 > ✅ `denied the request`: 2 messages, **registry** and **latest tag**.
 
-**Test 2: official image on ECR Public, fixed tag** (allowed):
+**Test 2: official image on ECR Public, fixed tag.** Create the Pod (it must be allowed):
 
 ```bash
 TEST_IMAGE=public.ecr.aws/docker/library/busybox:1.37 envsubst < policy-test-pod.yaml | kubectl apply -f -
@@ -486,11 +494,13 @@ TEST_IMAGE=public.ecr.aws/docker/library/busybox:1.37 envsubst < policy-test-pod
 
 > ✅ `pod/policy-test created`. Clean up:
 
+Delete the test Pod:
+
 ```bash
 kubectl delete pod policy-test -n three-tier
 ```
 
-**Test 3: a Deployment without resources** (autogen checks it immediately):
+**Test 3: a Deployment without resources** (autogen rules cover Deployments too). Try it as a dry run:
 
 ```bash
 kubectl create deployment no-limits -n three-tier --image=public.ecr.aws/docker/library/busybox:1.37 --dry-run=server
@@ -512,7 +522,7 @@ kubectl rollout restart deploy/frontend -n three-tier && kubectl rollout status 
 
 📍 **Where:** 📝 VS Code on the **laptop**, then 🖥️ Bastion
 
-▶️ **Do (💻 laptop):** print your public key:
+**On your 💻 laptop**, print your public key:
 
 ```bash
 cat ~/.cosign/cosign.pub
@@ -534,17 +544,19 @@ Commit and push:
 cd ~/k8s-eks-projects && git add 05-production-eks/platform/policies/verify-image-signatures.yaml && git commit -m "Step 07: add cosign public key to signature policy" && git push
 ```
 
-▶️ **Do (🖥️ bastion):**
+**On the 🖥️ bastion**, get the code with your key:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
 
+Apply the signature policy:
+
 ```bash
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/policies/verify-image-signatures.yaml
 ```
 
-✅ **Check:**
+✅ **Check:** is the policy there?
 
 ```bash
 kubectl get imagevalidatingpolicies
@@ -558,25 +570,31 @@ kubectl get imagevalidatingpolicies
 
 📍 **Where:** 💻 Laptop, then 🖥️ Bastion
 
-▶️ **Do (💻 laptop):** build an image that is **different** (new digest) and push it **without** signing:
+**On your 💻 laptop**, build an image that is **different** from the signed one. Go to the app folder and set `$ECR`:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/app && export ECR=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.eu-north-1.amazonaws.com
 ```
 
+Log Docker in to ECR:
+
 ```bash
 aws ecr get-login-password --region eu-north-1 | docker login --username AWS --password-stdin $ECR
 ```
+
+Build and push the unsigned test image:
 
 ```bash
 docker build --label test=unsigned -t $ECR/prod-backend:unsigned-test ./backend && docker push $ECR/prod-backend:unsigned-test
 ```
 
-▶️ **Do (🖥️ bastion):**
+**On the 🖥️ bastion**, go to the folder with the test Pod file:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/platform/k8s
 ```
+
+Try to run the unsigned image (it must be blocked):
 
 ```bash
 TEST_IMAGE=$ECR/prod-backend:unsigned-test envsubst < policy-test-pod.yaml | kubectl apply -f -
@@ -584,13 +602,15 @@ TEST_IMAGE=$ECR/prod-backend:unsigned-test envsubst < policy-test-pod.yaml | kub
 
 > ✅ **Denied**: `Image is not signed with our Cosign key (Step 02).`
 
-The **signed** `v1` passes:
+The **signed** `v1` passes. Try it:
 
 ```bash
 TEST_IMAGE=$ECR/prod-backend:v1 envsubst < policy-test-pod.yaml | kubectl apply -f -
 ```
 
 > ✅ `pod/policy-test created`
+
+Delete the test Pod:
 
 ```bash
 kubectl delete pod policy-test -n three-tier
@@ -614,11 +634,13 @@ kubectl get policyreports -n three-tier
 
 File: [`platform/policies/lab/policy-lab-guardrails.yaml`](../platform/policies/lab/policy-lab-guardrails.yaml): 3 rules (no AWS keys, only trusted registries, no `:latest`) in **Audit** mode, only for `policy-lab`.
 
-▶️ **Do:** 1) the namespace and the "legacy" app that breaks all 3 rules:
+1) Create the namespace:
 
 ```bash
 kubectl create namespace policy-lab
 ```
+
+Start the "legacy" app that breaks the rules (`:latest` tag, AWS key in an env variable):
 
 ```bash
 kubectl run legacy-app -n policy-lab --image=busybox:latest --restart=Never --env=AWS_ACCESS_KEY_ID=fake-key-for-test --command -- sleep 3600
@@ -626,15 +648,19 @@ kubectl run legacy-app -n policy-lab --image=busybox:latest --restart=Never --en
 
 > ✅ `pod/legacy-app created`: no policy yet. The key is fake, never put a real one anywhere.
 
-2) Apply the policy in **Audit** mode:
+2) Apply the policy in **Audit** mode. Go to the lab folder:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/platform/policies/lab
 ```
 
+Apply the policy, filling in your account ID:
+
 ```bash
 envsubst '${ACCOUNT_ID}' < policy-lab-guardrails.yaml | kubectl apply -f -
 ```
+
+Is the policy there?
 
 ```bash
 kubectl get validatingpolicy policy-lab-guardrails
@@ -642,7 +668,7 @@ kubectl get validatingpolicy policy-lab-guardrails
 
 > ✅ `READY true`, actions `Audit`.
 
-3) A new bad Pod is **still allowed** (Audit doesn't block):
+3) A new bad Pod is **still allowed** (Audit doesn't block). Create one:
 
 ```bash
 kubectl run legacy-app-2 -n policy-lab --image=busybox:latest --restart=Never --env=AWS_ACCESS_KEY_ID=fake-key-for-test --command -- sleep 3600
@@ -650,7 +676,7 @@ kubectl run legacy-app-2 -n policy-lab --image=busybox:latest --restart=Never --
 
 > ✅ `pod/legacy-app-2 created`.
 
-4) **Measure:** read the reports (wait ~30 s for the reports controller):
+4) **Measure:** read the reports (wait ~30 s for them):
 
 ```bash
 kubectl get policyreport -n policy-lab
@@ -658,21 +684,27 @@ kubectl get policyreport -n policy-lab
 
 > ✅ One row per Pod with `FAIL` > 0.
 
+Show each result and message:
+
 ```bash
 kubectl get policyreport -n policy-lab -o jsonpath='{range .items[*].results[*]}{.result}{"  "}{.message}{"\n"}{end}'
 ```
 
 > ✅ `fail` with the reasons: AWS keys / registry / latest tag. Now you know **who** would break, before blocking anything.
 
-5) **Fix** the workload: trusted registry, pinned tag, no keys:
+5) **Fix** the workload: trusted registry, pinned tag, no keys. Delete the bad Pods:
 
 ```bash
 kubectl delete pod legacy-app legacy-app-2 -n policy-lab
 ```
 
+Start the fixed Pod:
+
 ```bash
 kubectl run fixed-app -n policy-lab --image=public.ecr.aws/docker/library/busybox:1.37 --restart=Never --command -- sleep 3600
 ```
+
+Read the report again:
 
 ```bash
 kubectl get policyreport -n policy-lab
@@ -680,11 +712,13 @@ kubectl get policyreport -n policy-lab
 
 > ✅ After ~30 s: `PASS` > 0, `FAIL 0`.
 
-6) **Enforce:** switch to Deny:
+6) **Enforce:** switch the policy to Deny:
 
 ```bash
 kubectl patch validatingpolicy policy-lab-guardrails --type merge -p '{"spec":{"validationActions":["Deny"]}}'
 ```
+
+Try the bad Pod again (now it must be blocked):
 
 ```bash
 kubectl run legacy-app-3 -n policy-lab --image=busybox:latest --restart=Never --env=AWS_ACCESS_KEY_ID=fake-key-for-test --command -- sleep 3600
@@ -692,7 +726,7 @@ kubectl run legacy-app-3 -n policy-lab --image=busybox:latest --restart=Never --
 
 > ✅ `denied the request` with the 3 messages. The fixed app keeps running.
 
-7) Clean up:
+7) Clean up: delete the namespace and the lab policy:
 
 ```bash
 kubectl delete namespace policy-lab && kubectl delete validatingpolicy policy-lab-guardrails

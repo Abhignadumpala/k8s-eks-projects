@@ -296,15 +296,19 @@ Task 5  Prove the rules work                  🖥️
 
 **Why:** see the problem before fixing it.
 
-▶️ **Do:** start a test Pod in another namespace (no special identity):
+Start a test Pod in another namespace (the "attacker"). Create the namespace:
 
 ```bash
 kubectl create namespace mesh-test
 ```
 
+Start the attacker Pod:
+
 ```bash
 kubectl run attacker -n mesh-test --image=public.ecr.aws/docker/library/busybox:1.37 --restart=Never -- sleep 3600
 ```
+
+Wait until it's ready:
 
 ```bash
 kubectl wait pod/attacker -n mesh-test --for=condition=Ready --timeout=60s
@@ -318,6 +322,8 @@ kubectl exec -n mesh-test attacker -- wget -qO- -T 5 http://backend.three-tier:8
 
 > ❌ It works: the "attacker" reads the task list. And MySQL's port is open to it too:
 
+Try to reach MySQL directly:
+
 ```bash
 kubectl exec -n mesh-test attacker -- sh -c 'nc -w 3 mysql.three-tier 3306 </dev/null | head -c 40; echo'
 ```
@@ -330,11 +336,13 @@ kubectl exec -n mesh-test attacker -- sh -c 'nc -w 3 mysql.three-tier 3306 </dev
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Get the latest code on the bastion:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
+
+Add the Istio Helm chart repo and download its chart list:
 
 ```bash
 helm repo add istio https://blob.istio.io/istio-release/charts && helm repo update
@@ -342,25 +350,31 @@ helm repo add istio https://blob.istio.io/istio-release/charts && helm repo upda
 
 > Istio's official chart repo. (Old guides use `istio-release.storage.googleapis.com`; it doesn't have 1.31.)
 
-Install the 4 parts **in this order** (each waits until ready):
+Install the 4 parts **in this order** (each waits until it is ready). 1) The base (CRDs):
 
 ```bash
 helm install istio-base istio/base --version 1.31.4 -n istio-system --create-namespace --wait
 ```
 
+2) istiod (the control plane):
+
 ```bash
 helm install istiod istio/istiod --version 1.31.4 -n istio-system -f ~/k8s-eks-projects/05-production-eks/platform/values/istiod.yaml --wait
 ```
+
+3) The CNI agent (redirects Pod traffic to ztunnel):
 
 ```bash
 helm install istio-cni istio/cni --version 1.31.4 -n istio-system -f ~/k8s-eks-projects/05-production-eks/platform/values/istio-cni.yaml --wait
 ```
 
+4) ztunnel (the per-node proxy that does mTLS):
+
 ```bash
 helm install ztunnel istio/ztunnel --version 1.31.4 -n istio-system --wait
 ```
 
-✅ **Check:**
+✅ **Check:** are the Istio Pods running?
 
 ```bash
 kubectl get pods -n istio-system -o wide
@@ -374,7 +388,7 @@ kubectl get pods -n istio-system -o wide
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Add the app's namespace to the mesh:
 
 ```bash
 kubectl label namespace three-tier istio.io/dataplane-mode=ambient
@@ -385,6 +399,8 @@ kubectl label namespace three-tier istio.io/dataplane-mode=ambient
 ```bash
 kubectl get pods -n three-tier
 ```
+
+Check the app still answers through the ALB:
 
 ```bash
 curl -s http://$(kubectl get ingress frontend -n three-tier -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')/api/tasks
@@ -400,17 +416,19 @@ Traffic is now **encrypted**, but still **allowed** from anywhere (no rules yet)
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Go to the project folder:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks
 ```
 
+Turn on the mesh rules (strict mTLS + who may call whom):
+
 ```bash
 helm upgrade three-tier ./helm/three-tier -n three-tier --reuse-values --set mesh.enabled=true
 ```
 
-✅ **Check:**
+✅ **Check:** do the 2 kinds of rules exist?
 
 ```bash
 kubectl get peerauthentication,authorizationpolicy -n three-tier
@@ -424,7 +442,6 @@ kubectl get peerauthentication,authorizationpolicy -n three-tier
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
 
 **1. The real path still works** (browser → ALB → frontend → backend → mysql):
 
