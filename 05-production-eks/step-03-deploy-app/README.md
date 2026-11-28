@@ -664,6 +664,14 @@ helm get manifest aws-load-balancer-controller -n kube-system | grep '^kind:' | 
 
 > `helm get manifest` prints all the YAML Helm applied for this release; `grep '^kind:'` keeps the object types; `sort | uniq -c` counts them.
 
+CRDs are installed separately by Helm (from the chart's `crds/` folder), so they don't show in that list. See them:
+
+```bash
+kubectl get crd | grep elbv2
+```
+
+> ✅ Lines like `targetgroupbindings.elbv2.k8s.aws` and `ingressclassparams.elbv2.k8s.aws`.
+
 ✅ **Check:** is the controller running?
 
 ```bash
