@@ -780,21 +780,93 @@ curl -s http://$(kubectl get ingress frontend -n three-tier -o jsonpath='{.statu
 
 Open `http://<ADDRESS>` in your browser and add 2 tasks.
 
-**Test the database disk.** Delete the MySQL Pod; the StatefulSet recreates it with the **same** disk:
+### Test: does the data survive when the MySQL Pod dies? 💾
+
+**Goal:** prove that the tasks are stored on the **persistent volume (EBS disk)**, not inside the MySQL Pod. If the Pod dies and Kubernetes recreates it, the data must still be there.
+
+**1. Before: see the tasks that are in MySQL now.** Add 2 tasks in the browser first, then list them through the ALB:
+
+```bash
+curl -s http://$(kubectl get ingress frontend -n three-tier -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')/api/tasks; echo
+```
+
+> `/api/tasks` = the backend reads all tasks from MySQL. `; echo` adds a new line after the output.
+
+My real output:
+
+```
+[{"id":2,"title":"learn helm",...},{"id":1,"title":"new test task",...}]
+```
+
+**2. Kill the database: delete the MySQL Pod** (as if it crashed):
 
 ```bash
 kubectl delete pod mysql-0 -n three-tier
 ```
 
-Watch `mysql-0` come back:
+**3. Watch Kubernetes bring it back** (`Ctrl+C` when `mysql-0` is `1/1`):
 
 ```bash
 kubectl get pods -n three-tier -w
 ```
 
-> Wait for `mysql-0 1/1 Running` (~1 minute), then refresh the browser.
+My real output:
 
-✅ **Check:** your 2 tasks are still there. The data lives on EBS, not in the Pod.
+```
+backend-...-6778q    0/1   Running   0   18m    ← backend not Ready: DB is gone
+mysql-0              0/1   Running   0   12s    ← NEW mysql-0 starting
+mysql-0              1/1   Running   0   21s    ← ready again after 21 seconds
+backend-...-6778q    1/1   Running   0   18m    ← backend Ready again
+```
+
+**4. After: list the tasks again** (same command as step 1), and press **F5** in the browser:
+
+```bash
+curl -s http://$(kubectl get ingress frontend -n three-tier -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')/api/tasks; echo
+```
+
+My real output, **the same 2 tasks**:
+
+```
+[{"id":2,"title":"learn helm",...},{"id":1,"title":"new test task",...}]
+```
+
+✅ **Result:** the Pod died and was recreated, but **no data was lost**. The browser still shows the 2 tasks.
+
+#### Why the data survived
+
+The **Pod** and the **disk** are 2 separate things. Deleting the Pod does **not** delete the disk.
+
+```
+BEFORE                     DELETE POD                   AFTER (21 s later)
+┌──────────┐               ┌──────────┐                 ┌──────────┐
+│ mysql-0  │               │ mysql-0  │ ✖ deleted       │ mysql-0  │ NEW Pod
+│ (Pod)    │               └──────────┘                 │ (Pod)    │
+└────┬─────┘                                            └────┬─────┘
+     │ PVC data-mysql-0         PVC data-mysql-0              │ PVC data-mysql-0
+     ▼                          (still Bound)                 ▼ (same claim)
+┌──────────┐               ┌──────────┐                 ┌──────────┐
+│ EBS disk │               │ EBS disk │ still there     │ EBS disk │ SAME disk
+│ 2 tasks  │               │ 2 tasks  │                 │ 2 tasks ✅│
+└──────────┘               └──────────┘                 └──────────┘
+```
+
+1. MySQL writes its data to `/var/lib/mysql`, which is **mounted from the PVC** `data-mysql-0`, so it's really the **EBS disk**.
+2. When the Pod is deleted, only the Pod goes away. The **PVC stays `Bound`** and the **EBS disk keeps the data**.
+3. The **StatefulSet** sees `mysql-0` is missing and creates a new Pod with the **same name** `mysql-0`.
+4. A StatefulSet Pod always gets **its own PVC back** (`data-` + Pod name = `data-mysql-0`), so the new Pod is attached to the **same disk** and sees the same tables and rows.
+
+**Analogy 💻:** the Pod is a **laptop** and the EBS disk is an **external hard drive**. The laptop breaks, you plug the **same drive** into a new laptop, and all your files are still there.
+
+| | Without a PVC (data inside the container) | **With PVC + EBS (our setup)** |
+|---|---|---|
+| Where the data lives | Inside the Pod's container | On an EBS disk in AWS, outside the Pod |
+| Pod deleted / crashes | Data **lost** ❌ | Data **kept** ✅ |
+| New Pod | Starts with an empty database | Reattaches the **same disk** → same data |
+
+**Bonus: the readiness probe.** While MySQL was down, the backend Pods went `0/1` (not Ready), so they got **no traffic** instead of showing errors. When MySQL came back, they returned to `1/1` by themselves.
+
+> **Interview one-liner:** "I deleted the MySQL Pod and the StatefulSet recreated it in about 20 seconds with the same PVC, so it reattached the same EBS volume and no data was lost. The data lives on the persistent volume, not in the Pod."
 
 🎉 **Step 03 is done.**
 
