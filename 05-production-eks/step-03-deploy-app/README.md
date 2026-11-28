@@ -93,6 +93,27 @@ You write Ingress ──► Controller sees it ──► asks AWS ──► ALB 
 
 > **Interview one-liner:** "An Ingress is just a rule; the AWS Load Balancer Controller watches Ingresses and creates the ALB in AWS."
 
+#### Two halves: Terraform gives the permission, Helm installs the program
+
+The controller needs **2 things**, made by **2 different tools**:
+
+| Half | What | Where it lives | Made by | When |
+|---|---|---|---|---|
+| 🔑 **Permission** | IAM policy + IAM role + attachment + **Pod Identity association** (4 resources) | AWS (IAM, EKS) | **Terraform** | Step 01 apply / Task 1 (`enable_lb_controller = true`) |
+| 🤖 **Program** | Controller Pods, ServiceAccount, RBAC, webhooks, IngressClass `alb`… | Inside the cluster (`kube-system`) | **Helm** | Task 3 |
+
+**Analogy 👷:** Terraform makes the new worker's **ID badge and door access**; Helm **hires the worker** who sits at the desk and does the job. A badge with no worker does nothing; a worker with no badge can't open any door.
+
+```
+Helm: controller Pod ──uses──► ServiceAccount "aws-load-balancer-controller"
+                                      │  (name must match)
+            Terraform: Pod Identity association
+                                      ▼
+            Terraform: IAM role + policy ──► allowed to create ALBs in AWS
+```
+
+> **Interview one-liner:** "Terraform creates the controller's IAM role and Pod Identity link; Helm installs the controller itself, whose ServiceAccount name must match the association."
+
 #### Our ALB settings
 
 | Setting | Our value | Why |
@@ -611,6 +632,37 @@ Install the AWS Load Balancer Controller with Helm, using our settings file and 
 ```bash
 helm install aws-load-balancer-controller eks/aws-load-balancer-controller --version 3.6.3 -n kube-system -f ~/k8s-eks-projects/05-production-eks/platform/values/aws-load-balancer-controller.yaml --set vpcId=$VPC_ID
 ```
+
+| Part | Meaning |
+|---|---|
+| `helm install aws-load-balancer-controller` | Install a chart and call this install (the **release**) `aws-load-balancer-controller` |
+| `eks/aws-load-balancer-controller` | The chart: repo `eks` (added above) / chart name |
+| `--version 3.6.3` | A pinned chart version, so every rebuild installs the same thing |
+| `-n kube-system` | Put it in the `kube-system` namespace, next to the other cluster tools. Must match the Pod Identity association |
+| `-f .../aws-load-balancer-controller.yaml` | Our settings file: cluster name, region, 2 replicas, ServiceAccount name |
+| `--set vpcId=$VPC_ID` | One more setting from the command line: the VPC ID (Pods can't ask IMDS) |
+
+**What did Helm create?** A chart is a bundle of Kubernetes YAML. This one created, in `kube-system`:
+
+| Object | What it is for |
+|---|---|
+| **Deployment** `aws-load-balancer-controller` (2 Pods) | The controller program itself: watches Ingresses, calls AWS |
+| **ServiceAccount** `aws-load-balancer-controller` | The Pods' identity. Its name matches Terraform's Pod Identity association → the Pods get the IAM role |
+| **ClusterRole + ClusterRoleBinding**, **Role + RoleBinding** | Kubernetes permissions (RBAC): read Ingresses, Services, Pods, nodes cluster-wide; pick one active "leader" Pod |
+| **Service** `aws-load-balancer-webhook-service` + a **Secret** with its TLS certificate | The address where the API server calls the controller's **webhooks** |
+| **MutatingWebhookConfiguration + ValidatingWebhookConfiguration** | Hooks: the API server asks the controller to check (and fill in) Ingresses, Services and Pods before saving them |
+| **IngressClass** `alb` (+ IngressClassParams) | The name our Ingress uses (`ingressClassName: alb`) to say "this controller, please" |
+| **CRDs** such as `TargetGroupBinding` | New Kubernetes object types the controller uses to link ALB target groups to Pods |
+
+> **Nothing in AWS is created yet.** No ALB exists until an Ingress appears (Task 5).
+
+See the full list yourself (counts each kind of object Helm made):
+
+```bash
+helm get manifest aws-load-balancer-controller -n kube-system | grep '^kind:' | sort | uniq -c
+```
+
+> `helm get manifest` prints all the YAML Helm applied for this release; `grep '^kind:'` keeps the object types; `sort | uniq -c` counts them.
 
 ✅ **Check:** is the controller running?
 
