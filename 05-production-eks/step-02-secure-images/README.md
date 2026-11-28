@@ -338,7 +338,7 @@ Runs all 3 tiers on your laptop to test the images **before** pushing. The passw
 |---|---|
 | 📍 **Where** | Which window |
 | 💻 **Terminal** | On your laptop |
-| ▶️ **Do** | One command box at a time: copy, paste, Enter |
+| 📝 **Steps** | A sentence says what the next command does, then the command box: copy, paste, Enter |
 | ✅ **Check** | How to know it worked |
 
 ```
@@ -363,7 +363,7 @@ Task 8  Sign and verify                 💻
 
 **Why:** if `docker` says `permission denied ... docker.sock`, your user is not in the `docker` group.
 
-▶️ **Do:**
+Check Docker works without `sudo`:
 
 ```bash
 docker ps
@@ -371,7 +371,7 @@ docker ps
 
 > `docker ps` = list running containers. Here it's just a test: can **you** talk to Docker without `sudo`?
 
-Works (prints a table, maybe empty)? Go to Task 2. Permission denied? Run:
+Works (prints a table, maybe empty)? Go to Task 2. Permission error? Add your user to the `docker` group:
 
 ```bash
 sudo usermod -aG docker $USER
@@ -421,17 +421,19 @@ exec su -l $USER
 
 📍 **Where:** 💻 Terminal
 
-▶️ **Do:** Trivy (official install script, into `/usr/local/bin`):
+Install Trivy (official install script, into `/usr/local/bin`):
 
 ```bash
 curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin v0.76.2
 ```
 
-Cosign:
+Download Cosign:
 
 ```bash
 curl -sSfL -o cosign https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64
 ```
+
+Install Cosign into `/usr/local/bin` and remove the download:
 
 ```bash
 sudo install -m 0755 cosign /usr/local/bin/cosign && rm cosign
@@ -448,7 +450,7 @@ sudo install -m 0755 cosign /usr/local/bin/cosign && rm cosign
 
 > ⚠️ Piping a script into `sudo sh` runs it as root. Do it only from the **official** source (here: Aqua Security's own repo), with a pinned version.
 
-✅ **Check:**
+✅ **Check:** are both tools installed?
 
 ```bash
 trivy --version && cosign version
@@ -464,11 +466,13 @@ trivy --version && cosign version
 
 **Why:** find mistakes on your laptop (free, fast) before they reach AWS.
 
-▶️ **Do:**
+Go to the app folder:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/app
 ```
+
+Build and start the app on your laptop:
 
 ```bash
 docker compose up --build
@@ -500,11 +504,13 @@ docker compose down
 
 📍 **Where:** 💻 Terminal, in `05-production-eks/app`
 
-▶️ **Do:** save your ECR address in a variable (it contains your account ID, so it stays in your terminal, never in Git):
+Save your account ID in a variable (it stays in your terminal, never in Git):
 
 ```bash
 export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 ```
+
+Save your ECR registry address in a variable:
 
 ```bash
 export ECR=$ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com
@@ -516,9 +522,13 @@ export ECR=$ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com
 | `$(aws sts get-caller-identity --query Account --output text)` | Run the command inside `$( )` and use its output: your 12-digit AWS **account ID** |
 | `$ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com` | Your ECR **registry** address (Step 01: one registry, many repositories) |
 
+Build the backend image:
+
 ```bash
 docker build --provenance=false -t $ECR/prod-backend:v1 ./backend
 ```
+
+Build the frontend image (with the newest base image):
 
 ```bash
 docker build --pull --provenance=false -t $ECR/prod-frontend:v1 ./frontend
@@ -532,7 +542,7 @@ docker build --pull --provenance=false -t $ECR/prod-frontend:v1 ./frontend
 | `-t $ECR/prod-backend:v1` | The image's name (**tag**): `<registry>/<repository>:<version>`. Naming it with the ECR address now means `docker push` knows where it goes |
 | `./backend` | The **build context**: the folder whose files the Dockerfile can copy (and where it finds the `Dockerfile`) |
 
-✅ **Check:**
+✅ **Check:** are both images built?
 
 ```bash
 docker images | grep prod-
@@ -550,11 +560,13 @@ docker images | grep prod-
 
 **Why:** never push an image with a known HIGH/CRITICAL bug that already has a fix.
 
-▶️ **Do:**
+Scan the backend image for serious CVEs that have a fix:
 
 ```bash
 trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $ECR/prod-backend:v1
 ```
+
+Scan the frontend image:
 
 ```bash
 trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $ECR/prod-frontend:v1
@@ -585,7 +597,7 @@ echo $?
 
 📍 **Where:** 💻 Terminal
 
-▶️ **Do:** log Docker in to ECR (the password is a 12-hour token from your AWS login):
+Log Docker in to ECR (the password is a 12-hour token from your AWS login):
 
 ```bash
 aws ecr get-login-password --region eu-north-1 | docker login --username AWS --password-stdin $ECR
@@ -599,9 +611,13 @@ aws ecr get-login-password --region eu-north-1 | docker login --username AWS --p
 
 > ✅ `Login Succeeded`
 
+Upload the backend image to ECR:
+
 ```bash
 docker push $ECR/prod-backend:v1
 ```
+
+Upload the frontend image to ECR:
 
 ```bash
 docker push $ECR/prod-frontend:v1
@@ -609,7 +625,7 @@ docker push $ECR/prod-frontend:v1
 
 > `docker push` uploads the image's layers to the repository in its name. Layers ECR already has are skipped.
 
-✅ **Check:**
+✅ **Check:** is the backend image in ECR?
 
 ```bash
 aws ecr describe-images --repository-name prod-backend --region eu-north-1 --query 'imageDetails[].imageTags' --output text
@@ -639,13 +655,15 @@ aws ecr describe-image-scan-findings --repository-name prod-backend --image-id i
 
 📍 **Where:** 💻 Terminal
 
-▶️ **Do:** keep the key outside the repo, in a private folder:
+Create a private folder for the key, outside the repo, and go into it:
 
 ```bash
 mkdir -p ~/.cosign && cd ~/.cosign
 ```
 
 > `mkdir -p` = create the folder (no error if it already exists). `~/.cosign` is in your home folder (the `.` hides it), **outside** the Git repo, so the private key can never be committed.
+
+Create the key pair:
 
 ```bash
 cosign generate-key-pair
@@ -655,7 +673,7 @@ cosign generate-key-pair
 
 > It asks for a password **twice**: choose one and remember it (it protects the private key).
 
-✅ **Check:**
+✅ **Check:** are both key files there?
 
 ```bash
 ls -l ~/.cosign
@@ -664,6 +682,8 @@ ls -l ~/.cosign
 > `ls -l` = list files with details (permissions, size, date).
 
 > ✅ `cosign.key` (private 🔒) and `cosign.pub` (public 🔓).
+
+Print the public key:
 
 ```bash
 cat ~/.cosign/cosign.pub
@@ -681,11 +701,13 @@ cat ~/.cosign/cosign.pub
 
 **Why:** sign the exact image **digest** that is in ECR.
 
-▶️ **Do:** get the digests:
+Get the backend image's digest (its exact fingerprint in ECR):
 
 ```bash
 BACKEND_DIGEST=$(aws ecr describe-images --repository-name prod-backend --image-ids imageTag=v1 --region eu-north-1 --query 'imageDetails[0].imageDigest' --output text)
 ```
+
+Get the frontend image's digest:
 
 ```bash
 FRONTEND_DIGEST=$(aws ecr describe-images --repository-name prod-frontend --image-ids imageTag=v1 --region eu-north-1 --query 'imageDetails[0].imageDigest' --output text)
@@ -696,6 +718,8 @@ FRONTEND_DIGEST=$(aws ecr describe-images --repository-name prod-frontend --imag
 | `BACKEND_DIGEST=$( ... )` | Save the command's output in a variable |
 | `--image-ids imageTag=v1` | The image tagged `v1` |
 | `--query 'imageDetails[0].imageDigest'` | Take only its **digest**: `sha256:...`, the fingerprint of the exact bytes |
+
+Print both digests:
 
 ```bash
 echo $BACKEND_DIGEST $FRONTEND_DIGEST
@@ -711,11 +735,13 @@ aws ecr get-login-password --region eu-north-1 | cosign login --username AWS --p
 
 > Cosign reuses Docker's login from `~/.docker/config.json`; snap Docker saves it elsewhere. Without this: `401 Unauthorized` ([Troubleshooting #7](./TROUBLESHOOTING.md#7-cosign-sign-401-unauthorized)).
 
-Sign (it asks for your key password):
+Sign the backend image (it asks for your key password):
 
 ```bash
 cosign sign --yes --key ~/.cosign/cosign.key $ECR/prod-backend@$BACKEND_DIGEST
 ```
+
+Sign the frontend image:
 
 ```bash
 cosign sign --yes --key ~/.cosign/cosign.key $ECR/prod-frontend@$FRONTEND_DIGEST
@@ -729,7 +755,7 @@ cosign sign --yes --key ~/.cosign/cosign.key $ECR/prod-frontend@$FRONTEND_DIGEST
 
 > `--yes` = don't ask "upload to the public transparency log?". The log (Rekor) stores only the signature record, not your image.
 
-✅ **Check:** verify with the **public** key:
+✅ **Check:** verify the backend signature with the **public** key:
 
 ```bash
 cosign verify --key ~/.cosign/cosign.pub $ECR/prod-backend@$BACKEND_DIGEST > /dev/null
@@ -741,6 +767,14 @@ cosign verify --key ~/.cosign/cosign.pub $ECR/prod-backend@$BACKEND_DIGEST > /de
 | `> /dev/null` | Throw away the long JSON output; the important result line still shows (it goes to the error stream) |
 
 > ✅ `Verification for ... -- The following checks were performed ... The signatures were verified against the specified public key`
+
+Verify the frontend signature the same way:
+
+```bash
+cosign verify --key ~/.cosign/cosign.pub $ECR/prod-frontend@$FRONTEND_DIGEST > /dev/null
+```
+
+> ✅ Same message for `prod-frontend`.
 
 🎉 **Step 02 is done.** Two scanned, signed images are in ECR.
 

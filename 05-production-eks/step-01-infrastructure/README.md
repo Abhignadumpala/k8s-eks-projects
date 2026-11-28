@@ -1728,7 +1728,7 @@ Now you build it. Do the tasks **in order**, one at a time. Don't skip the ✅ C
 | 💻 **Terminal** | The black window where you type commands, **on your laptop** |
 | 📝 **VS Code** | The editor, for reading and changing files |
 | 🖥️ **Bastion** | The EC2 you log in to with `ssh` (Task 7) |
-| ▶️ **Do** | What to type or click. Commands: one box at a time, copy, paste, Enter |
+| 📝 **Steps** | A sentence says what to do or what the next command does, then the command box: copy, paste, Enter |
 | ✅ **Check** | How to know the task worked |
 
 ```
@@ -1751,15 +1751,19 @@ Task 8  Delete everything               💻      when you stop
 
 **Why:** the lab uses the AWS CLI, Terraform and Git. If one is missing, later tasks fail.
 
-▶️ **Do:**
+Check the AWS CLI is installed:
 
 ```bash
 aws --version
 ```
 
+Check Terraform is installed:
+
 ```bash
 terraform -version
 ```
+
+Check Git is installed:
 
 ```bash
 git --version
@@ -1773,7 +1777,7 @@ Connect the AWS CLI to your account (only the first time). It asks for your Acce
 aws configure
 ```
 
-✅ **Check:**
+✅ **Check:** which account and user is the CLI using?
 
 ```bash
 aws sts get-caller-identity
@@ -1789,11 +1793,13 @@ aws sts get-caller-identity
 
 **Why:** the bastion is locked with this key pair. You keep the private key (the `.pem` file) and use it to `ssh` in.
 
-▶️ **Do:**
+Create the key pair in AWS and save its private key on your laptop:
 
 ```bash
 aws ec2 create-key-pair --key-name abhigna-eks-key --region eu-north-1 --query 'KeyMaterial' --output text > ~/.ssh/abhigna-eks-key.pem
 ```
+
+Make the private key readable only by you (ssh refuses keys that others can read):
 
 ```bash
 chmod 400 ~/.ssh/abhigna-eks-key.pem
@@ -1802,7 +1808,7 @@ chmod 400 ~/.ssh/abhigna-eks-key.pem
 > `chmod 400` = only you can read the file. `ssh` refuses a key that others can read.
 > Want another name? Use it here **and** in `key_pair_name` in Task 4.
 
-✅ **Check:**
+✅ **Check:** does the key pair exist in AWS?
 
 ```bash
 aws ec2 describe-key-pairs --region eu-north-1 --key-names abhigna-eks-key --query 'KeyPairs[].KeyName' --output text
@@ -1820,13 +1826,16 @@ aws ec2 describe-key-pairs --region eu-north-1 --key-names abhigna-eks-key --que
 
 **Why:** download the repository that has the Terraform code.
 
-▶️ **Do:**
 
 > Already have the repo? Skip `cd ~` and `git clone`, and run `git pull` inside `~/k8s-eks-projects` instead to get the latest code.
+
+Go to your home folder:
 
 ```bash
 cd ~
 ```
+
+Download the project code:
 
 ```bash
 git clone https://github.com/Abhignadumpala/k8s-eks-projects.git
@@ -1840,7 +1849,7 @@ Go to the Terraform folder. **Every 💻 command from now on runs here.**
 cd ~/k8s-eks-projects/05-production-eks/terraform
 ```
 
-✅ **Check:**
+✅ **Check:** are the Terraform files there?
 
 ```bash
 ls
@@ -1858,7 +1867,7 @@ ls
 
 **Why:** never run code you don't understand. Reading it now makes the `plan` output in Task 6 make sense.
 
-▶️ **Do:**
+Open the project in VS Code:
 
 ```bash
 code ~/k8s-eks-projects
@@ -1881,7 +1890,6 @@ code ~/k8s-eks-projects
 
 **Why:** `terraform.tfvars` holds the values for **your** account. Two of them may need to change.
 
-▶️ **Do:**
 
 1. Open **`05-production-eks/terraform/terraform.tfvars`**.
 2. Check these 2 lines:
@@ -1910,7 +1918,7 @@ sed -i "s#^ssh_allowed_cidr .*#ssh_allowed_cidr         = \"$(curl -s ifconfig.m
 
 </details>
 
-✅ **Check:**
+✅ **Check:** are your values set?
 
 ```bash
 grep -n "key_pair_name\|ssh_allowed_cidr\|cluster_name\|cluster_version" terraform.tfvars
@@ -1928,7 +1936,7 @@ grep -n "key_pair_name\|ssh_allowed_cidr\|cluster_name\|cluster_version" terrafo
 
 **Why:** find mistakes **before** anything is created in AWS. Nothing in this task costs money.
 
-▶️ **Do:**
+Download the providers and modules Terraform needs:
 
 ```bash
 terraform init
@@ -1937,9 +1945,13 @@ terraform init
 > Downloads the AWS plugin and the VPC/EKS modules into a hidden `.terraform/` folder. Takes 1–2 minutes the first time.
 > `connection reset by peer`? Run it again. Still failing? See *Common problems*.
 
+Tidy the code layout (spaces and alignment):
+
 ```bash
 terraform fmt
 ```
+
+Check the code for mistakes:
 
 ```bash
 terraform validate
@@ -1965,7 +1977,7 @@ terraform validate
 
 **Why:** `plan` shows what will be created; `apply` creates it.
 
-▶️ **Do:**
+Preview what Terraform will create (nothing is created yet):
 
 ```bash
 terraform plan
@@ -1985,6 +1997,8 @@ terraform plan
 </sub>
 </details>
 
+Build everything (type `yes` when asked):
+
 ```bash
 terraform apply
 ```
@@ -2001,7 +2015,7 @@ terraform apply
 
 **Why:** prove that the cluster, both node groups, the taint, the add-ons and ECR all work.
 
-▶️ **Do (💻 laptop):** print the ready-made ssh command:
+On your 💻 laptop, print the ready-made ssh command:
 
 ```bash
 terraform output -raw bastion_ssh_command
@@ -2016,7 +2030,7 @@ ssh -i ~/.ssh/abhigna-eks-key.pem ubuntu@<bastion-public-ip>
 > First time it asks `Are you sure you want to continue connecting?`: type `yes`.
 > `kubectl: command not found`? The setup script is still running. Wait 2–3 minutes, type `exit`, and log in again.
 
-▶️ **Do (🖥️ bastion):**
+On the 🖥️ bastion, list the nodes with their role label:
 
 ```bash
 kubectl get nodes -L role
@@ -2024,11 +2038,15 @@ kubectl get nodes -L role
 
 > ✅ 4 nodes, all `Ready`: 2 with ROLE `system`, 2 with ROLE `app`.
 
+Check the app nodes have the taint:
+
 ```bash
 kubectl describe nodes -l role=app | grep Taints
 ```
 
 > ✅ Both show `workload=app:NoSchedule`.
+
+Check the cluster add-on Pods are running:
 
 ```bash
 kubectl get pods -n kube-system
@@ -2036,11 +2054,15 @@ kubectl get pods -n kube-system
 
 > ✅ `eks-pod-identity-agent-...` and `ebs-csi-...` Pods are `Running`.
 
+Check the 2 ECR repositories exist:
+
 ```bash
 aws ecr describe-repositories --region eu-north-1 --query 'repositories[].repositoryName' --output text
 ```
 
 > ✅ Prints `prod-backend    prod-frontend`.
+
+Log out of the bastion:
 
 ```bash
 exit
@@ -2058,7 +2080,7 @@ exit
 
 **Why:** the cluster costs about $0.63 every hour, even when you aren't using it.
 
-▶️ **Do:**
+Delete everything Terraform created (type `yes` when asked):
 
 ```bash
 terraform destroy
