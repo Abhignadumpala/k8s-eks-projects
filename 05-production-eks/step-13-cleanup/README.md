@@ -52,11 +52,13 @@ So: **delete the Kubernetes objects first**, let the controllers clean up AWS, *
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Delete the Argo CD Application (so it stops recreating the app):
 
 ```bash
 kubectl delete application three-tier -n argocd
 ```
+
+Delete the app's namespace (this also deletes the ALB and the EBS disk):
 
 ```bash
 kubectl delete namespace three-tier
@@ -64,7 +66,7 @@ kubectl delete namespace three-tier
 
 > Takes 1–3 minutes: the Load Balancer Controller deletes the ALB, the CSI driver deletes the EBS volume.
 
-✅ **Check:**
+✅ **Check:** are any Ingresses or disks left?
 
 ```bash
 kubectl get ingress,pvc -A
@@ -78,19 +80,21 @@ kubectl get ingress,pvc -A
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Delete Karpenter's NodePools and EC2NodeClasses (so its nodes are removed):
 
 ```bash
 kubectl delete nodepool --all && kubectl delete ec2nodeclass --all
 ```
 
-✅ **Check:**
+✅ **Check:** are Karpenter's nodes gone?
 
 ```bash
 kubectl get nodeclaims && kubectl get nodes -L role
 ```
 
 > ✅ No NodeClaims; only the 4 managed nodes (2 system, 2 app).
+
+Log out of the bastion:
 
 ```bash
 exit
@@ -102,7 +106,7 @@ exit
 
 📍 **Where:** 💻 Laptop
 
-▶️ **Do:**
+Is any load balancer left?
 
 ```bash
 aws elbv2 describe-load-balancers --region eu-north-1 --query 'LoadBalancers[].LoadBalancerName' --output text
@@ -110,11 +114,15 @@ aws elbv2 describe-load-balancers --region eu-north-1 --query 'LoadBalancers[].L
 
 > ✅ Empty (or no `k8s-...` names).
 
+Is any app disk (EBS volume) left?
+
 ```bash
 aws ec2 describe-volumes --region eu-north-1 --filters Name=tag-key,Values=kubernetes.io/created-for/pvc/name --query 'Volumes[].[VolumeId,State]' --output text
 ```
 
 > ✅ Empty.
+
+Is any Karpenter node left?
 
 ```bash
 aws ec2 describe-instances --region eu-north-1 --filters Name=tag-key,Values=karpenter.sh/nodepool Name=instance-state-name,Values=running,pending --query 'Reservations[].Instances[].InstanceId' --output text
@@ -130,7 +138,7 @@ Something still listed? Wait 2 minutes and check again. (Last resort: delete it 
 
 📍 **Where:** 💻 Laptop, in `05-production-eks/terraform`
 
-▶️ **Do:**
+Go to the terraform folder and delete everything (type `yes` when asked):
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/terraform && terraform destroy
@@ -146,15 +154,19 @@ cd ~/k8s-eks-projects/05-production-eks/terraform && terraform destroy
 
 📍 **Where:** 💻 Laptop
 
-▶️ **Do:**
+Is any EKS cluster left?
 
 ```bash
 aws eks list-clusters --region eu-north-1 --output text
 ```
 
+Is any EC2 instance still running?
+
 ```bash
 aws ec2 describe-instances --region eu-north-1 --filters Name=instance-state-name,Values=running --query 'Reservations[].Instances[].InstanceId' --output text
 ```
+
+Is any NAT gateway left?
 
 ```bash
 aws ec2 describe-nat-gateways --region eu-north-1 --filter Name=state,Values=available --query 'NatGateways[].NatGatewayId' --output text

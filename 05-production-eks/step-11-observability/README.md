@@ -255,25 +255,31 @@ Task 6  Fire a real alert                          🖥️ + 🌐
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Get the latest code on the bastion:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
 
+Add the Prometheus community Helm chart repo and download its chart list:
+
 ```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts && helm repo update
 ```
+
+Create the `monitoring` namespace:
 
 ```bash
 kubectl create namespace monitoring
 ```
 
+Install kube-prometheus-stack (Prometheus, Grafana, Alertmanager) with Helm:
+
 ```bash
 helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 93.6.1 -n monitoring -f ~/k8s-eks-projects/05-production-eks/platform/values/kube-prometheus-stack.yaml --wait --timeout 10m
 ```
 
-✅ **Check:**
+✅ **Check:** are the monitoring Pods running?
 
 ```bash
 kubectl get pods -n monitoring
@@ -287,7 +293,7 @@ kubectl get pods -n monitoring
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Add the `monitoring` namespace to the mesh (so Prometheus can scrape through mTLS):
 
 ```bash
 kubectl label namespace monitoring istio.io/dataplane-mode=ambient
@@ -299,7 +305,7 @@ Add our app alert rules:
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/k8s/alerts.yaml
 ```
 
-✅ **Check:**
+✅ **Check:** are our alert rules loaded?
 
 ```bash
 kubectl get prometheusrules -n monitoring | grep three-tier
@@ -313,7 +319,7 @@ kubectl get prometheusrules -n monitoring | grep three-tier
 
 📍 **Where:** 📝 VS Code + 💻 laptop terminal
 
-▶️ **Do:** in `05-production-eks/gitops/values-prod.yaml` change:
+In `05-production-eks/gitops/values-prod.yaml` change:
 
 ```yaml
 metrics:
@@ -321,11 +327,13 @@ metrics:
     enabled: true          # Step 11
 ```
 
+Commit and push the change, so Argo CD deploys it:
+
 ```bash
 cd ~/k8s-eks-projects && git pull && git add 05-production-eks/gitops/values-prod.yaml && git commit -m "prod: enable backend ServiceMonitor" && git push
 ```
 
-▶️ **Do (🖥️ bastion):** wait for Argo CD (≤3 min):
+**On the 🖥️ bastion**, wait for Argo CD (≤3 min), then check the ServiceMonitor exists:
 
 ```bash
 kubectl get servicemonitor -n three-tier
@@ -339,19 +347,19 @@ kubectl get servicemonitor -n three-tier
 
 📍 **Where:** 🖥️ Bastion + 💻 laptop + 🌐
 
-▶️ **Do (🖥️ bastion):** Grafana's generated admin password:
+**On the 🖥️ bastion**, print Grafana's generated admin password:
 
 ```bash
 kubectl get secret kube-prometheus-stack-grafana -n monitoring -o jsonpath='{.data.admin-password}' | base64 -d; echo
 ```
 
-Forward both UIs (leave running):
+Forward both UIs to the bastion (leave running):
 
 ```bash
 kubectl port-forward -n monitoring svc/kube-prometheus-stack-grafana 3000:80 & kubectl port-forward -n monitoring svc/kube-prometheus-stack-prometheus 9090:9090
 ```
 
-▶️ **Do (💻 laptop, new terminal):** tunnel both ports:
+**On your 💻 laptop, in a new terminal**, tunnel both ports to the bastion:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/terraform && ssh -i ~/.ssh/abhigna-eks-key.pem -N -L 3000:localhost:3000 -L 9090:localhost:9090 ubuntu@$(terraform output -raw bastion_public_ip)
@@ -369,7 +377,7 @@ Open:
 
 📍 **Where:** 🌐 Prometheus (localhost:9090) → **Query**
 
-▶️ **Do:** generate some traffic: open the app in the browser and click around. Then run each query (**Graph** tab):
+Generate some traffic: open the app in the browser and click around. Then run each query (**Graph** tab):
 
 ```promql
 up{namespace="three-tier"}
@@ -387,7 +395,7 @@ sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="three-tier", con
 kube_deployment_status_replicas_available{namespace="three-tier"}
 ```
 
-▶️ **Do (🌐 Grafana):** **Dashboards** → open:
+**🌐 Grafana:** **Dashboards** → open:
 - **Kubernetes / Compute Resources / Namespace (Pods)** → namespace `three-tier`
 - **Node Exporter / Nodes**
 
@@ -401,13 +409,13 @@ kube_deployment_status_replicas_available{namespace="three-tier"}
 
 **Why:** an alert you never saw fire is an alert you can't trust.
 
-▶️ **Do:** pause Argo CD's auto-sync for this test (otherwise self-heal undoes the break in seconds):
+Pause Argo CD's auto-sync for this test (or it would fix things before the alert fires):
 
 ```bash
 kubectl patch application three-tier -n argocd --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
 ```
 
-Break the database:
+Break the database (stop MySQL):
 
 ```bash
 kubectl scale statefulset mysql -n three-tier --replicas=0

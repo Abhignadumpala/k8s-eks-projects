@@ -492,7 +492,7 @@ Task 8  Self-heal and rollback                   🖥️ + 💻
 
 📍 **Where:** 📝 VS Code → 💻 Terminal in `05-production-eks/terraform`
 
-▶️ **Do:** in `terraform.tfvars`:
+In `terraform.tfvars`:
 
 ```hcl
 enable_github_oidc      = true  # Step 10
@@ -500,11 +500,15 @@ enable_github_oidc      = true  # Step 10
 
 > Your account already has a provider for `token.actions.githubusercontent.com` (from another project)? Also add `create_github_oidc_provider = false`.
 
+Create the GitHub OIDC provider and the CI role (type `yes` when asked):
+
 ```bash
 terraform apply
 ```
 
 ✅ **Check:** `Plan: 3 to add` (OIDC provider, role, role policy). Type `yes`.
+
+Print the CI role's ARN:
 
 ```bash
 terraform output -raw github_ci_role_arn; echo
@@ -518,7 +522,7 @@ terraform output -raw github_ci_role_arn; echo
 
 📍 **Where:** 🌐 GitHub → your repo `k8s-eks-projects` → **Settings → Secrets and variables → Actions → New repository secret**
 
-▶️ **Do:** create 3 secrets:
+Create 3 secrets:
 
 | Name | Value |
 |---|---|
@@ -539,31 +543,37 @@ terraform output -raw github_ci_role_arn; echo
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Get the latest code on the bastion:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
 
+Add the Argo Helm chart repo and download its chart list:
+
 ```bash
 helm repo add argo https://argoproj.github.io/argo-helm && helm repo update
 ```
+
+Install Argo CD with Helm:
 
 ```bash
 helm install argocd argo/argo-cd --version 10.18.2 -n argocd --create-namespace -f ~/k8s-eks-projects/05-production-eks/platform/values/argo-cd.yaml --wait
 ```
 
+Install Argo Rollouts with Helm:
+
 ```bash
 helm install argo-rollouts argo/argo-rollouts --version 2.43.12 -n argo-rollouts --create-namespace --wait
 ```
 
-The `kubectl argo rollouts` plugin:
+Install the `kubectl argo rollouts` plugin:
 
 ```bash
 curl -sSLo kubectl-argo-rollouts https://github.com/argoproj/argo-rollouts/releases/download/v1.10.2/kubectl-argo-rollouts-linux-amd64 && sudo install -m 0755 kubectl-argo-rollouts /usr/local/bin/ && rm kubectl-argo-rollouts
 ```
 
-✅ **Check:**
+✅ **Check:** are Argo CD and Argo Rollouts running, and does the plugin work?
 
 ```bash
 kubectl get pods -n argocd && kubectl get pods -n argo-rollouts && kubectl argo rollouts version
@@ -577,7 +587,7 @@ kubectl get pods -n argocd && kubectl get pods -n argo-rollouts && kubectl argo 
 
 📍 **Where:** 📝 VS Code on the laptop
 
-▶️ **Do:**
+Get the latest code on your laptop:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
@@ -601,7 +611,7 @@ git add .github/workflows/prod-eks-ci.yml && git commit -m "CI: prod-eks test, s
 
 **Why:** until now Helm (by hand) managed the app. From now on **Git + Argo CD** does.
 
-▶️ **Do:** create the Application (your registry is filled in by envsubst):
+Create the Argo CD Application (your registry is filled in from `$ACCOUNT_ID`):
 
 ```bash
 envsubst '${ACCOUNT_ID}' < ~/k8s-eks-projects/05-production-eks/platform/argocd/three-tier-app.yaml | kubectl apply -f -
@@ -615,7 +625,7 @@ kubectl get application three-tier -n argocd -w
 
 > ✅ `SYNC STATUS Synced`, `HEALTH STATUS Healthy`. `Ctrl+C`.
 
-Argo CD created the **Rollout** for the backend. The old Helm **Deployment** is still there (Argo CD only deletes what *it* created), so remove it, and Helm's record of the release:
+Argo CD created the **Rollout** for the backend. Look at it:
 
 ```bash
 kubectl argo rollouts get rollout backend -n three-tier
@@ -623,9 +633,13 @@ kubectl argo rollouts get rollout backend -n three-tier
 
 > ✅ `Status: ✔ Healthy`. Then:
 
+Delete the old backend Deployment (the Rollout replaces it):
+
 ```bash
 kubectl delete deployment backend -n three-tier
 ```
+
+Delete Helm's release records (Argo CD manages the app now):
 
 ```bash
 kubectl delete secret -n three-tier -l owner=helm,name=three-tier
@@ -633,7 +647,7 @@ kubectl delete secret -n three-tier -l owner=helm,name=three-tier
 
 > Deleting Helm's release secret does **not** delete any app object; it only means "Helm no longer owns this".
 
-✅ **Check:**
+✅ **Check:** is the Rollout there, and the old Deployment gone?
 
 ```bash
 kubectl get rollout,deploy,hpa -n three-tier
@@ -647,11 +661,13 @@ kubectl get rollout,deploy,hpa -n three-tier
 
 📍 **Where:** 🖥️ Bastion + 💻 a second laptop terminal + 🌐 browser
 
-▶️ **Do (🖥️ bastion):** the admin password (generated at install):
+**On the 🖥️ bastion**, print the Argo CD admin password (generated at install):
 
 ```bash
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 ```
+
+Forward the Argo CD UI to port 8080 on the bastion (leave it running):
 
 ```bash
 kubectl port-forward svc/argocd-server -n argocd 8080:443
@@ -659,7 +675,7 @@ kubectl port-forward svc/argocd-server -n argocd 8080:443
 
 > Leave it running.
 
-▶️ **Do (💻 laptop, new terminal):** an SSH **tunnel**: your laptop's port 8080 → the bastion's port 8080:
+**On your 💻 laptop, in a new terminal**, open an SSH **tunnel** from your laptop's port 8080 to the bastion:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/terraform && ssh -i ~/.ssh/abhigna-eks-key.pem -N -L 8080:localhost:8080 ubuntu@$(terraform output -raw bastion_public_ip)
@@ -679,17 +695,17 @@ Open **https://localhost:8080** (accept the self-signed certificate warning). Us
 
 📍 **Where:** 📝 VS Code → 🌐 GitHub → 🖥️ Bastion
 
-▶️ **Do (📝 laptop):** make a visible change. In `05-production-eks/app/frontend/index.html`, change the page title text (for example add `v2`). Then:
+**On your 💻 laptop**, make a visible change. In `05-production-eks/app/frontend/index.html`, change the title, then commit and push:
 
 ```bash
 cd ~/k8s-eks-projects && git add 05-production-eks/app && git commit -m "app: v2 title" && git push
 ```
 
-▶️ **Do (🌐):** GitHub → **Actions** → watch the run: `test` ✅ → `build-scan-sign-push (frontend)` ✅ + `(backend)` ✅ → `update-gitops` ✅ (~4 minutes).
+**🌐:** GitHub → **Actions** → watch the run: `test` ✅ → `build-scan-sign-push (frontend)` ✅ + `(backend)` ✅ → `update-gitops` ✅ (~4 minutes).
 
 Then the repo has a new bot commit: **`prod: deploy three-tier a1b2c3d`**.
 
-▶️ **Do (🖥️ bastion):** watch Argo Rollouts (Argo CD picks up the commit within ~3 minutes):
+**On the 🖥️ bastion**, watch Argo Rollouts move traffic step by step:
 
 ```bash
 kubectl argo rollouts get rollout backend -n three-tier --watch
@@ -697,13 +713,13 @@ kubectl argo rollouts get rollout backend -n three-tier --watch
 
 > ✅ The canary starts: `Step: 1/4`, `SetWeight: 25`, then **`Status: ॥ Paused`**: 1 Pod runs the new tag, the rest run `v1`.
 
-Check the new version answers. Run it a few times; some answers say the new tag, most say `v1`:
+Check the new version answers. Run it a few times; some answers say `v2`:
 
 ```bash
 for i in 1 2 3 4 5 6; do kubectl exec -n three-tier deploy/frontend -- wget -qO- http://backend:8080/api/health; echo; done
 ```
 
-Happy? **Promote** (in another window):
+Happy? **Promote** the new version (in another window):
 
 ```bash
 kubectl argo rollouts promote backend -n three-tier
@@ -717,11 +733,13 @@ kubectl argo rollouts promote backend -n three-tier
 
 📍 **Where:** 🖥️ Bastion, 💻 Laptop
 
-▶️ **Do: self-heal.** Break the config by hand:
+**Self-heal.** Break the config by hand:
 
 ```bash
 kubectl patch configmap backend-config -n three-tier --type merge -p '{"data":{"DB_NAME":"wrong"}}'
 ```
+
+See your wrong value:
 
 ```bash
 kubectl get configmap backend-config -n three-tier -o jsonpath='{.data.DB_NAME}{"\n"}'
@@ -731,15 +749,19 @@ kubectl get configmap backend-config -n three-tier -o jsonpath='{.data.DB_NAME}{
 
 > ✅ Back to `tasksdb`. **Git wins**: Argo CD undid the manual change.
 
-▶️ **Do: rollback with Git.** On the laptop, undo the bot's deploy commit:
+**Rollback with Git.** On the laptop, get the latest code and see the last commits:
 
 ```bash
 cd ~/k8s-eks-projects && git pull && git log --oneline -3
 ```
 
+Undo the last deploy commit:
+
 ```bash
 git revert --no-edit $(git log --format=%h -1 --grep "prod: deploy three-tier")
 ```
+
+Push the undo:
 
 ```bash
 git push

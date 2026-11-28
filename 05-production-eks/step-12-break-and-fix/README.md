@@ -94,7 +94,7 @@ Pending         ImagePullBackOff        CrashLoopBackOff / OOMKilled
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:** pause GitOps auto-sync:
+Pause GitOps auto-sync (or Argo CD would undo every break):
 
 ```bash
 kubectl patch application three-tier -n argocd --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
@@ -106,6 +106,8 @@ Save the app URL for quick checks:
 export URL=http://$(kubectl get ingress frontend -n three-tier -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
 ```
 
+Check the app answers (`200` = OK):
+
 ```bash
 curl -s -o /dev/null -w "%{http_code}\n" $URL/api/tasks
 ```
@@ -116,7 +118,7 @@ curl -s -o /dev/null -w "%{http_code}\n" $URL/api/tasks
 
 ## Drill 1 — Bad image tag
 
-▶️ **Break:**
+▶️ **Break:** set an image tag that doesn't exist in ECR:
 
 ```bash
 kubectl set image deploy/frontend -n three-tier frontend=$ECR/prod-frontend:v999
@@ -128,7 +130,7 @@ kubectl set image deploy/frontend -n three-tier frontend=$ECR/prod-frontend:v999
 kubectl rollout status deploy/frontend -n three-tier --timeout=30s
 ```
 
-**Investigate:**
+**Investigate:** list the frontend Pods:
 
 ```bash
 kubectl get pods -n three-tier -l app=frontend
@@ -136,13 +138,15 @@ kubectl get pods -n three-tier -l app=frontend
 
 > No new Pod at all, not even `ImagePullBackOff`. So look one level **up**, at the ReplicaSet:
 
+Read the ReplicaSet's events:
+
 ```bash
 kubectl describe rs -n three-tier -l app=frontend | grep -A3 FailedCreate
 ```
 
 **Root cause:** `admission webhook ... denied the request`, with an error about the image (no signature / manifest unknown). `v999` doesn't exist, so Kyverno can't verify a signature and **refuses to create the Pod**. (Without Kyverno you would see `ImagePullBackOff` instead.)
 
-▶️ **Fix:**
+▶️ **Fix:** roll back to the previous version and wait for it:
 
 ```bash
 kubectl rollout undo deploy/frontend -n three-tier && kubectl rollout status deploy/frontend -n three-tier
@@ -162,7 +166,7 @@ kubectl rollout undo deploy/frontend -n three-tier && kubectl rollout status dep
 kubectl set env deploy/frontend -n three-tier BACKEND_URL=http://backendd:8080
 ```
 
-**Symptom:**
+**Symptom:** watch the new frontend Pods:
 
 ```bash
 kubectl get pods -n three-tier -l app=frontend -w
@@ -178,7 +182,7 @@ kubectl logs -n three-tier $(kubectl get pods -n three-tier -l app=frontend --so
 
 **Root cause:** `host not found in upstream "backendd"`: nginx checks the backend name at start, can't resolve it, and exits.
 
-▶️ **Fix:**
+▶️ **Fix:** roll back to the previous version and wait for it:
 
 ```bash
 kubectl rollout undo deploy/frontend -n three-tier && kubectl rollout status deploy/frontend -n three-tier
@@ -196,7 +200,7 @@ kubectl rollout undo deploy/frontend -n three-tier && kubectl rollout status dep
 kubectl set resources deploy/frontend -n three-tier --requests=cpu=8
 ```
 
-**Symptom:**
+**Symptom:** list the frontend Pods:
 
 ```bash
 kubectl get pods -n three-tier -l app=frontend
@@ -204,7 +208,7 @@ kubectl get pods -n three-tier -l app=frontend
 
 > A new Pod stays `Pending`.
 
-**Investigate:**
+**Investigate:** read the end of the Pending Pod's description:
 
 ```bash
 kubectl describe pod -n three-tier $(kubectl get pods -n three-tier -l app=frontend --field-selector=status.phase=Pending -o name | head -1) | tail -5
@@ -212,7 +216,7 @@ kubectl describe pod -n three-tier $(kubectl get pods -n three-tier -l app=front
 
 > `0/4 nodes are available: 2 Insufficient cpu, 2 node(s) didn't match Pod's node affinity/selector...`
 
-Why doesn't Karpenter add a node?
+Why doesn't Karpenter add a node? Read its logs:
 
 ```bash
 kubectl logs -n kube-system -l app.kubernetes.io/name=karpenter --tail=50 | grep -i -E "incompatible|could not schedule" | tail -2
@@ -220,7 +224,7 @@ kubectl logs -n kube-system -l app.kubernetes.io/name=karpenter --tail=50 | grep
 
 **Root cause:** no instance type in our NodePool (`large`/`xlarge`, max 4 vCPU) can fit 8 CPUs. Karpenter **correctly refuses**, because the NodePool is our cost guard.
 
-▶️ **Fix:**
+▶️ **Fix:** roll back to the previous version and wait for it:
 
 ```bash
 kubectl rollout undo deploy/frontend -n three-tier && kubectl rollout status deploy/frontend -n three-tier
@@ -230,7 +234,7 @@ kubectl rollout undo deploy/frontend -n three-tier && kubectl rollout status dep
 
 ## Drill 4 — Database down → 502
 
-▶️ **Break:**
+▶️ **Break:** stop MySQL:
 
 ```bash
 kubectl scale statefulset mysql -n three-tier --replicas=0
@@ -244,7 +248,7 @@ curl -s -o /dev/null -w "%{http_code}\n" $URL/api/tasks
 
 > `502` (nginx found no ready backend) or `500`.
 
-**Investigate** top-down:
+**Investigate** top-down. Start with the Pods:
 
 ```bash
 kubectl get pods -n three-tier
@@ -252,11 +256,15 @@ kubectl get pods -n three-tier
 
 > backend `0/1 Running` (not Ready), no `mysql-0`.
 
+Why is the backend not Ready?
+
 ```bash
 kubectl describe pod -n three-tier -l app=backend | grep -m2 "Readiness probe failed"
 ```
 
 > `HTTP probe failed with statuscode: 503`: `/api/ready` says the DB is unreachable.
+
+Does the backend Service have endpoints?
 
 ```bash
 kubectl get endpoints backend -n three-tier
@@ -266,7 +274,7 @@ kubectl get endpoints backend -n three-tier
 
 **Root cause:** MySQL scaled to 0 → backend not Ready → removed from the Service → 502 at the edge.
 
-▶️ **Fix:**
+▶️ **Fix:** start MySQL again and wait for it:
 
 ```bash
 kubectl scale statefulset mysql -n three-tier --replicas=1 && kubectl rollout status statefulset mysql -n three-tier
@@ -294,7 +302,7 @@ kubectl argo rollouts restart backend -n three-tier
 
 **Symptom:** after ~30 s, backend Pods `0/1`, API returns 502.
 
-**Investigate:**
+**Investigate:** read the backend logs:
 
 ```bash
 kubectl logs -n three-tier -l app=backend --tail=5
@@ -302,11 +310,15 @@ kubectl logs -n three-tier -l app=backend --tail=5
 
 > `DB not ready (ECONNRESET) ...` (or another connection error like `PROTOCOL_CONNECTION_LOST`): the network **resets** the connection. That's a mesh/policy sign, not a password problem (that would be `ER_ACCESS_DENIED_ERROR`).
 
+Read ztunnel's logs:
+
 ```bash
 kubectl logs -n istio-system -l app=ztunnel --tail=100 | grep -i -E "denied|rbac" | tail -3
 ```
 
 > ztunnel: connection to `mysql` **denied** by policy.
+
+See who the policy allows:
 
 ```bash
 kubectl get authorizationpolicy mysql-allow-backend -n three-tier -o jsonpath='{.spec.rules[0].from[0].source.principals}{"\n"}'
@@ -320,7 +332,7 @@ kubectl get authorizationpolicy mysql-allow-backend -n three-tier -o jsonpath='{
 envsubst '${ACCOUNT_ID}' < ~/k8s-eks-projects/05-production-eks/platform/argocd/three-tier-app.yaml | kubectl apply -f -
 ```
 
-✅ **Check:**
+✅ **Check:** is the app synced and healthy again?
 
 ```bash
 kubectl get application three-tier -n argocd
