@@ -526,7 +526,7 @@ Task 6  Open the app and test it                🖥️ + browser
 
 **Why:** the controller needs AWS permissions to create ALBs.
 
-▶️ **Do:** in `terraform/terraform.tfvars`, change:
+In `terraform/terraform.tfvars`, change:
 
 ```hcl
 enable_lb_controller    = true  # Step 03
@@ -534,9 +534,13 @@ enable_lb_controller    = true  # Step 03
 
 > Alternative with sed: `sed -i 's/^enable_lb_controller *= false/enable_lb_controller    = true/' terraform.tfvars`
 
+Go to the terraform folder:
+
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/terraform
 ```
+
+Create the 4 new resources (policy, role, attachment, Pod Identity association):
 
 ```bash
 terraform apply
@@ -550,13 +554,13 @@ terraform apply
 
 📍 **Where:** 💻 Terminal → 🖥️ Bastion
 
-▶️ **Do:** log in (Step 01, Task 7):
+Log in to the bastion (Step 01, Task 7). First print the ready-made ssh command:
 
 ```bash
 terraform output -raw bastion_ssh_command
 ```
 
-Run the printed `ssh ...` command. Then on the bastion:
+Run the printed `ssh ...` command. Then, on the bastion, download the project code:
 
 ```bash
 git clone https://github.com/Abhignadumpala/k8s-eks-projects.git ~/k8s-eks-projects
@@ -564,15 +568,19 @@ git clone https://github.com/Abhignadumpala/k8s-eks-projects.git ~/k8s-eks-proje
 
 > Already cloned? `cd ~/k8s-eks-projects && git pull`
 
-Save 2 values **once** in `~/.bashrc`, so every new login has them (they stay on the bastion, not in Git):
+Save your account ID **once** in `~/.bashrc`, so every new login has it (it stays on the bastion, not in Git):
 
 ```bash
 echo "export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)" >> ~/.bashrc
 ```
 
+Save your ECR registry address in `~/.bashrc` too:
+
 ```bash
 echo 'export ECR=$ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com' >> ~/.bashrc
 ```
+
+Load the new values now and print the ECR address:
 
 ```bash
 source ~/.bashrc && echo $ECR
@@ -586,23 +594,25 @@ source ~/.bashrc && echo $ECR
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Add the AWS Helm chart repo (where the controller's chart lives) and download its chart list:
 
 ```bash
 helm repo add eks https://aws.github.io/eks-charts && helm repo update
 ```
 
-The VPC ID (the controller can't read it from IMDS):
+Get your VPC ID and save it in a variable (the controller can't read it from IMDS):
 
 ```bash
 VPC_ID=$(aws eks describe-cluster --name abhigna-prod --region eu-north-1 --query cluster.resourcesVpcConfig.vpcId --output text) && echo $VPC_ID
 ```
 
+Install the AWS Load Balancer Controller with Helm, using our settings file and the VPC ID:
+
 ```bash
 helm install aws-load-balancer-controller eks/aws-load-balancer-controller --version 3.6.3 -n kube-system -f ~/k8s-eks-projects/05-production-eks/platform/values/aws-load-balancer-controller.yaml --set vpcId=$VPC_ID
 ```
 
-✅ **Check:**
+✅ **Check:** is the controller running?
 
 ```bash
 kubectl get deploy aws-load-balancer-controller -n kube-system
@@ -610,7 +620,7 @@ kubectl get deploy aws-load-balancer-controller -n kube-system
 
 > ✅ `READY 2/2` (wait ~1 minute).
 
-Prove it uses **Pod Identity** (not the node's role):
+Prove the controller uses **Pod Identity** (not the node's role):
 
 ```bash
 kubectl get pod -n kube-system -l app.kubernetes.io/name=aws-load-balancer-controller -o yaml | grep -A1 AWS_CONTAINER_CREDENTIALS_FULL_URI
@@ -624,19 +634,19 @@ kubectl get pod -n kube-system -l app.kubernetes.io/name=aws-load-balancer-contr
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Create the `three-tier` namespace (with the Pod Security labels):
 
 ```bash
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/k8s/namespace.yaml
 ```
 
-Create `mysql-secret` with 2 random passwords. They go straight into the cluster: not in a file, not in Git, not on screen:
+Create the DB secret `mysql-secret` with 2 random passwords. They go straight into the cluster: not in a file, not in Git, not on screen:
 
 ```bash
 kubectl create secret generic mysql-secret -n three-tier --from-literal=password=$(openssl rand -hex 16) --from-literal=root-password=$(openssl rand -hex 16)
 ```
 
-✅ **Check:**
+✅ **Check:** do the namespace labels and the secret exist?
 
 ```bash
 kubectl get ns three-tier --show-labels && kubectl get secret mysql-secret -n three-tier
@@ -650,11 +660,13 @@ kubectl get ns three-tier --show-labels && kubectl get secret mysql-secret -n th
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Go to the project folder:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks
 ```
+
+Install the app (frontend, backend, MySQL) with Helm, using your own ECR address:
 
 ```bash
 helm install three-tier ./helm/three-tier -n three-tier --set global.registry=$ECR
@@ -668,13 +680,15 @@ kubectl get pods -n three-tier -o wide -w
 
 > MySQL needs ~1 minute (new EBS disk + first start). The backend shows `0/1 Running` until MySQL is ready: that's the **readiness probe** working.
 
-✅ **Check:**
+✅ **Check:** are all the Pods running, and on which nodes?
 
 ```bash
 kubectl get pods -n three-tier -o wide
 ```
 
 > ✅ `frontend` ×2, `backend` ×2, `mysql-0`: all `1/1 Running`. The `NODE` column shows only your 2 **app** nodes.
+
+Check that MySQL got its EBS disk:
 
 ```bash
 kubectl get pvc -n three-tier
@@ -688,13 +702,15 @@ kubectl get pvc -n three-tier
 
 📍 **Where:** 🖥️ Bastion, then your browser
 
-▶️ **Do:**
+Get the ALB address that the controller created for the app:
 
 ```bash
 kubectl get ingress frontend -n three-tier
 ```
 
 > The `ADDRESS` is like `k8s-threetie-frontend-xxxx.eu-north-1.elb.amazonaws.com`. A new ALB needs **2–3 minutes** before it answers.
+
+Call the app's health check through the ALB:
 
 ```bash
 curl -s http://$(kubectl get ingress frontend -n three-tier -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')/api/health
@@ -704,11 +720,13 @@ curl -s http://$(kubectl get ingress frontend -n three-tier -o jsonpath='{.statu
 
 Open `http://<ADDRESS>` in your browser and add 2 tasks.
 
-**Test the database disk:** delete the MySQL Pod. The StatefulSet recreates it with the **same** disk:
+**Test the database disk.** Delete the MySQL Pod; the StatefulSet recreates it with the **same** disk:
 
 ```bash
 kubectl delete pod mysql-0 -n three-tier
 ```
+
+Watch `mysql-0` come back:
 
 ```bash
 kubectl get pods -n three-tier -w
