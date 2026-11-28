@@ -13,6 +13,7 @@ Every problem from the **real run (22 Nov 2026)**, plus other common errors. Eac
 | 5 | [ECR: `ScanNotFoundException`](#5-ecr-scannotfoundexception) | 6 |
 | 6 | [ECR finds CRITICAL/HIGH that Trivy passed](#6-ecr-finds-criticalhigh-that-trivy-passed) | 6 |
 | 7 | [`cosign sign`: `401 Unauthorized`](#7-cosign-sign-401-unauthorized) | 8 |
+| 8 | [Trivy: frontend 6 HIGH in `libxml2` (old cached layer, 28 Nov rerun)](#8-trivy-frontend-6-high-in-libxml2-old-cached-layer) | 5 |
 | — | [Other common errors](#other-common-errors) | — |
 
 ---
@@ -181,6 +182,35 @@ aws ecr get-login-password --region eu-north-1 | cosign login --username AWS --p
 
 ---
 
+## 8. Trivy: frontend 6 HIGH in `libxml2` (old cached layer)
+
+**What I saw** (rebuild in the new account, a week after the first build):
+
+```
+Total: 6 (HIGH: 6, CRITICAL: 0)
+libxml2   CVE-2026-11979 ...   2.13.9-r3   fixed in 2.13.9-r5
+```
+
+and in the build output:
+
+```
+=> CACHED [2/4] RUN apk upgrade --no-cache
+```
+
+**Why:** the Dockerfile already runs `apk upgrade`, but Docker **reused the cached layer** from the old build. The `libxml2` fixes came out after that, so the image still had the old version.
+
+**Fix:** rebuild without the cache, so `apk upgrade` really runs again:
+
+```bash
+docker build --no-cache --pull --provenance=false -t $ECR/prod-frontend:v1 ./frontend
+```
+
+> ✅ Trivy `Total: 0`, exit code `0`.
+
+**Lesson:** the Docker cache can hide new security fixes. CI builds images fresh (Step 10), and real teams rebuild images on a schedule.
+
+---
+
 ## Other common errors
 
 | Error | Why | Fix |
@@ -189,7 +219,7 @@ aws ecr get-login-password --region eu-north-1 | cosign login --username AWS --p
 | `no basic auth credentials` / `denied` on push | Docker not logged in to ECR, or the 12-hour token expired | Repeat the `docker login` in Task 6 |
 | `name unknown: The repository with name 'prod-backend' does not exist` | ECR repos don't exist (destroyed) | `terraform apply -target=aws_ecr_repository.app` (in `terraform`) |
 | `tag invalid ... already exists` | IMMUTABLE tags: `v1` is taken by a different image | Use a new tag: `v2` |
-| Trivy `exit code 1` | HIGH/CRITICAL CVE with a fix | Rebuild with `--pull` (newer base); see [#3](#3-trivy-backend-6-high-inside-npm), [#4](#4-trivy-frontend-5-critical--15-high) |
+| Trivy `exit code 1` | HIGH/CRITICAL CVE with a fix | Rebuild with `--no-cache --pull` (fresh `apk upgrade`, newer base); see [#8](#8-trivy-frontend-6-high-in-libxml2-old-cached-layer), [#3](#3-trivy-backend-6-high-inside-npm), [#4](#4-trivy-frontend-5-critical--15-high) |
 | `$ECR` is empty / `invalid reference format` | New terminal: variables are gone | `export ECR=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.eu-north-1.amazonaws.com` |
 | `cosign sign` error about an existing tag `sha256-....sig` | Signing the same digest twice in an IMMUTABLE repo (old signature format) | It is already signed: run `cosign verify` |
 
