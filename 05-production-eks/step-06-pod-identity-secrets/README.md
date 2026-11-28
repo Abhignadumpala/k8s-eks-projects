@@ -429,7 +429,7 @@ Task 7  Least-privilege test: S3 reader Pod  💻 AWS CLI + 🖥️  (then clean
 
 📍 **Where:** 📝 VS Code → 💻 Terminal in `05-production-eks/terraform`
 
-▶️ **Do:** in `terraform.tfvars`:
+In `terraform.tfvars`:
 
 ```hcl
 enable_external_secrets = true  # Step 06
@@ -437,17 +437,23 @@ enable_external_secrets = true  # Step 06
 
 > sed: `sed -i 's/^enable_external_secrets *= false/enable_external_secrets = true/' terraform.tfvars`
 
+Download the new provider this step needs (`random`):
+
 ```bash
 terraform init -upgrade
 ```
 
 > Needed once: downloads the `random` provider used for the passwords.
 
+Create the secret in AWS Secrets Manager and the ESO role (type `yes` when asked):
+
 ```bash
 terraform apply
 ```
 
 ✅ **Check:** `Plan: 7 to add` (2 random passwords, secret, secret version, role, role policy, Pod Identity association). Type `yes`. Then:
+
+Print the secret's name:
 
 ```bash
 terraform output mysql_secret_name
@@ -461,7 +467,7 @@ terraform output mysql_secret_name
 
 📍 **Where:** 💻 Terminal
 
-▶️ **Do:** see the metadata (not the value):
+See the secret's metadata (not the value):
 
 ```bash
 aws secretsmanager describe-secret --secret-id abhigna-prod/three-tier/mysql --region eu-north-1 --query '{Name:Name,KMS:KmsKeyId,Created:CreatedDate}'
@@ -483,21 +489,25 @@ aws eks list-pod-identity-associations --cluster-name abhigna-prod --region eu-n
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Get the latest code on the bastion:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
 
+Add the External Secrets Helm chart repo and download its chart list:
+
 ```bash
 helm repo add external-secrets https://charts.external-secrets.io && helm repo update
 ```
+
+Install External Secrets Operator (ESO) with Helm:
 
 ```bash
 helm install external-secrets external-secrets/external-secrets --version 2.15.0 -n external-secrets --create-namespace -f ~/k8s-eks-projects/05-production-eks/platform/values/external-secrets.yaml
 ```
 
-✅ **Check:**
+✅ **Check:** are the ESO Pods running?
 
 ```bash
 kubectl get pods -n external-secrets
@@ -511,13 +521,13 @@ kubectl get pods -n external-secrets
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Create the ClusterSecretStore (tells ESO how to reach AWS Secrets Manager):
 
 ```bash
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/k8s/cluster-secret-store.yaml
 ```
 
-✅ **Check:**
+✅ **Check:** is the store ready?
 
 ```bash
 kubectl get clustersecretstore aws-secrets-manager
@@ -533,11 +543,13 @@ kubectl get clustersecretstore aws-secrets-manager
 
 **Why:** the hand-made secret from Step 03 is replaced by one managed by ESO. MySQL must start with an empty disk so it uses the new passwords (see Part 1).
 
-▶️ **Do:** 1) stop MySQL and delete its disk (lab data is lost):
+1) Stop MySQL (scale it to 0 Pods). Lab only: its disk is deleted next:
 
 ```bash
 kubectl scale statefulset mysql -n three-tier --replicas=0
 ```
+
+Delete MySQL's disk, so it starts fresh with the new password:
 
 ```bash
 kubectl delete pvc data-mysql-0 -n three-tier
@@ -549,11 +561,13 @@ kubectl delete pvc data-mysql-0 -n three-tier
 kubectl delete secret mysql-secret -n three-tier
 ```
 
-3) Turn on the ExternalSecret (Helm keeps all other values):
+3) Turn on the ExternalSecret (Helm keeps all other values). Go to the project folder:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks
 ```
+
+Upgrade the app with the ExternalSecret switched on:
 
 ```bash
 helm upgrade three-tier ./helm/three-tier -n three-tier --reuse-values --set externalSecret.enabled=true
@@ -561,13 +575,15 @@ helm upgrade three-tier ./helm/three-tier -n three-tier --reuse-values --set ext
 
 > The upgrade also sets MySQL back to 1 replica, with a new EBS disk.
 
-✅ **Check:**
+✅ **Check:** has ESO created the secret?
 
 ```bash
 kubectl get externalsecret -n three-tier
 ```
 
 > ✅ `mysql-secret   aws-secrets-manager   1h   SecretSynced   True`
+
+Are all the Pods running again?
 
 ```bash
 kubectl get pods -n three-tier
@@ -581,7 +597,7 @@ kubectl get pods -n three-tier
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:** the Secret is now **owned** by the ExternalSecret:
+The Secret is now **owned** by the ExternalSecret. Show its owner:
 
 ```bash
 kubectl get secret mysql-secret -n three-tier -o jsonpath='{.metadata.ownerReferences[0].kind}{"\n"}'
@@ -589,7 +605,7 @@ kubectl get secret mysql-secret -n three-tier -o jsonpath='{.metadata.ownerRefer
 
 > ✅ `ExternalSecret`
 
-ESO's Pod uses Pod Identity:
+Check that ESO's Pod uses Pod Identity:
 
 ```bash
 kubectl get pod -n external-secrets -l app.kubernetes.io/name=external-secrets -o yaml | grep -A1 AWS_CONTAINER_CREDENTIALS_FULL_URI
@@ -615,37 +631,43 @@ S3 bucket ◄── read only ── IAM role abhigna-prod-uploader ◄── as
 
 **Part A: AWS side (💻 laptop)**
 
-▶️ **Do:** set 2 variables (the bucket name must be unique worldwide, so it includes your account ID):
+Save 2 variables: your account ID and the bucket name (it must be unique worldwide, so it ends with your account ID):
 
 ```bash
 export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text) && export BUCKET=abhigna-prod-uploader-$ACCOUNT_ID
 ```
 
-Create the bucket and put one file in it:
+Create the bucket:
 
 ```bash
 aws s3 mb s3://$BUCKET --region eu-north-1
 ```
 
+Put one test file in it:
+
 ```bash
 echo "hello from S3" > /tmp/hello.txt && aws s3 cp /tmp/hello.txt s3://$BUCKET/hello.txt
 ```
 
-Create the **permissions** policy (list this bucket, read its objects; no write, no delete). `envsubst` fills in your bucket name:
+Go to the lab folder with the policy files:
 
 ```bash
 cd ~/k8s-eks-projects/05-production-eks/platform/pod-identity-lab
 ```
 
+Create the **permissions** policy (list this bucket + read its files):
+
 ```bash
 aws iam create-policy --policy-name abhigna-prod-uploader-s3-read --policy-document "$(envsubst '${BUCKET}' < uploader-s3-read.json)"
 ```
 
-Create the role with the Pod Identity **trust** policy, and attach the permissions:
+Create the role with the Pod Identity **trust** policy:
 
 ```bash
 aws iam create-role --role-name abhigna-prod-uploader --assume-role-policy-document file://pod-identity-trust.json
 ```
+
+Attach the permissions policy to the role:
 
 ```bash
 aws iam attach-role-policy --role-name abhigna-prod-uploader --policy-arn arn:aws:iam::$ACCOUNT_ID:policy/abhigna-prod-uploader-s3-read
@@ -655,11 +677,13 @@ aws iam attach-role-policy --role-name abhigna-prod-uploader --policy-arn arn:aw
 
 **Part B: start the Pod BEFORE the association (🖥️ bastion)**
 
-▶️ **Do:**
+Create the `media` namespace and the `uploader` ServiceAccount:
 
 ```bash
 kubectl create namespace media && kubectl create serviceaccount uploader -n media
 ```
+
+Start a test Pod with the AWS CLI, using the `uploader` ServiceAccount:
 
 ```bash
 kubectl run awscli -n media --image=amazon/aws-cli:2.41.0 --restart=Never --overrides='{"spec":{"serviceAccountName":"uploader"}}' --command -- sleep 3600
@@ -667,13 +691,15 @@ kubectl run awscli -n media --image=amazon/aws-cli:2.41.0 --restart=Never --over
 
 > A pinned version, not `latest`. `media` is not checked by our Kyverno rules (Step 07), so a Docker Hub image is allowed here.
 
+Wait until it's ready, then ask AWS who it is:
+
 ```bash
 kubectl wait pod/awscli -n media --for=condition=Ready --timeout=120s && kubectl exec awscli -n media -- aws sts get-caller-identity
 ```
 
 > ✅ Fails: `Unable to locate credentials`. No association yet, and **IMDS hop limit 1** (Step 01) stops the Pod from borrowing the node's role. Exactly what we want.
 
-**Part C: create the association (💻 laptop)**
+**Part C: create the association (💻 laptop).** Link the ServiceAccount to the role:
 
 ```bash
 aws eks create-pod-identity-association --cluster-name abhigna-prod --namespace media --service-account uploader --role-arn arn:aws:iam::$ACCOUNT_ID:role/abhigna-prod-uploader --region eu-north-1
@@ -681,21 +707,25 @@ aws eks create-pod-identity-association --cluster-name abhigna-prod --namespace 
 
 **Part D: recreate the Pod and test (🖥️ bastion)**
 
-The old Pod still has no credentials (they're added only at Pod start). Recreate it:
+The old Pod still has no credentials (they're added only when a Pod starts). Delete it:
 
 ```bash
 kubectl delete pod awscli -n media
 ```
 
+Start it again:
+
 ```bash
 kubectl run awscli -n media --image=amazon/aws-cli:2.41.0 --restart=Never --overrides='{"spec":{"serviceAccountName":"uploader"}}' --command -- sleep 3600
 ```
+
+Wait until it's ready:
 
 ```bash
 kubectl wait pod/awscli -n media --for=condition=Ready --timeout=120s
 ```
 
-See what EKS injected:
+See what EKS injected into the new Pod:
 
 ```bash
 kubectl get pod awscli -n media -o yaml | grep -A1 AWS_CONTAINER
@@ -703,7 +733,7 @@ kubectl get pod awscli -n media -o yaml | grep -A1 AWS_CONTAINER
 
 > ✅ `AWS_CONTAINER_CREDENTIALS_FULL_URI` and `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`.
 
-**Allowed** actions:
+**Allowed** actions. Who is the Pod now?
 
 ```bash
 kubectl exec awscli -n media -- aws sts get-caller-identity
@@ -711,9 +741,13 @@ kubectl exec awscli -n media -- aws sts get-caller-identity
 
 > ✅ `"Arn": "arn:aws:sts::...:assumed-role/abhigna-prod-uploader/eks-abhigna-pr-awscli-..."`
 
+Save the bucket name in this terminal too:
+
 ```bash
 export BUCKET=abhigna-prod-uploader-$ACCOUNT_ID
 ```
+
+List the bucket:
 
 ```bash
 kubectl exec awscli -n media -- aws s3 ls s3://$BUCKET
@@ -721,13 +755,15 @@ kubectl exec awscli -n media -- aws s3 ls s3://$BUCKET
 
 > ✅ `hello.txt`
 
+Read the test file:
+
 ```bash
 kubectl exec awscli -n media -- aws s3 cp s3://$BUCKET/hello.txt -
 ```
 
 > ✅ `hello from S3`
 
-**Forbidden** actions (each must fail):
+**Forbidden** actions (each must fail). Try to upload a file:
 
 ```bash
 kubectl exec awscli -n media -- sh -c "echo hack | aws s3 cp - s3://$BUCKET/hack.txt"
@@ -735,17 +771,23 @@ kubectl exec awscli -n media -- sh -c "echo hack | aws s3 cp - s3://$BUCKET/hack
 
 > ✅ `AccessDenied` (no `s3:PutObject`).
 
+Try to delete the file:
+
 ```bash
 kubectl exec awscli -n media -- aws s3 rm s3://$BUCKET/hello.txt
 ```
 
 > ✅ `AccessDenied` (no `s3:DeleteObject`).
 
+Try to list all buckets:
+
 ```bash
 kubectl exec awscli -n media -- aws s3 ls
 ```
 
 > ✅ `AccessDenied` (can't even list other buckets).
+
+Try to read Secrets Manager:
 
 ```bash
 kubectl exec awscli -n media -- aws secretsmanager list-secrets --region eu-north-1
@@ -757,21 +799,25 @@ kubectl exec awscli -n media -- aws secretsmanager list-secrets --region eu-nort
 
 **Part E: clean up (Terraform doesn't know these, so `terraform destroy` would leave them)**
 
-🖥️ Bastion:
+On the 🖥️ bastion, delete the test namespace (and the Pod in it):
 
 ```bash
 kubectl delete namespace media
 ```
 
-💻 Laptop:
+On your 💻 laptop, delete the Pod Identity association:
 
 ```bash
 aws eks delete-pod-identity-association --cluster-name abhigna-prod --region eu-north-1 --association-id $(aws eks list-pod-identity-associations --cluster-name abhigna-prod --namespace media --region eu-north-1 --query 'associations[0].associationId' --output text)
 ```
 
+Detach the policy and delete the role:
+
 ```bash
 aws iam detach-role-policy --role-name abhigna-prod-uploader --policy-arn arn:aws:iam::$ACCOUNT_ID:policy/abhigna-prod-uploader-s3-read && aws iam delete-role --role-name abhigna-prod-uploader
 ```
+
+Delete the policy and the bucket (with its file):
 
 ```bash
 aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT_ID:policy/abhigna-prod-uploader-s3-read && aws s3 rb s3://$BUCKET --force

@@ -252,15 +252,19 @@ Task 4  Check the whole namespace           🖥️
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Which user does the frontend run as?
 
 ```bash
 kubectl exec -n three-tier deploy/frontend -- id
 ```
 
+Which user does the backend run as?
+
 ```bash
 kubectl exec -n three-tier deploy/backend -- id
 ```
+
+Which user does MySQL run as?
 
 ```bash
 kubectl exec -n three-tier mysql-0 -- id
@@ -282,7 +286,7 @@ Not one says `uid=0(root)`.
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:** try to change the app's code folder:
+Try to change the app's code folder (the root filesystem is read-only):
 
 ```bash
 kubectl exec -n three-tier deploy/backend -- touch /app/hacked.js
@@ -312,11 +316,13 @@ kubectl exec -n three-tier deploy/backend -- grep Cap /proc/1/status
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Get the latest code on the bastion:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
+
+Try to create a Pod that breaks the rules (runs as root, privileged):
 
 ```bash
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/k8s/bad-pod.yaml
@@ -332,6 +338,8 @@ allowPrivilegeEscalation != false ..., unrestricted capabilities ..., runAsNonRo
 
 > The error lists **every** rule the Pod breaks. Pod Security Admission is a "bouncer at the door": it checks before anything runs.
 
+Check the bad Pod was never created:
+
 ```bash
 kubectl get pod bad-root-pod -n three-tier
 ```
@@ -344,7 +352,7 @@ kubectl get pod bad-root-pod -n three-tier
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:** "would the running Pods pass `restricted`?" (a dry run on the namespace label):
+Test with a dry run: would the running Pods pass `restricted`?
 
 ```bash
 kubectl label --dry-run=server --overwrite ns three-tier pod-security.kubernetes.io/enforce=restricted

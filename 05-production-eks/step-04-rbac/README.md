@@ -272,11 +272,13 @@ Task 4  Test the app's ServiceAccounts      🖥️
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+List the 4 built-in user ClusterRoles:
 
 ```bash
 kubectl get clusterroles | grep -E "^(cluster-admin|admin|edit|view) "
 ```
+
+Check whether the built-in `view` role can read Secrets:
 
 ```bash
 kubectl describe clusterrole view | grep -i secret
@@ -290,17 +292,19 @@ kubectl describe clusterrole view | grep -i secret
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:**
+Get the latest code on the bastion:
 
 ```bash
 cd ~/k8s-eks-projects && git pull
 ```
 
+Create the developer Roles and RoleBindings:
+
 ```bash
 kubectl apply -f ~/k8s-eks-projects/05-production-eks/platform/k8s/rbac-developer.yaml
 ```
 
-✅ **Check:**
+✅ **Check:** do the Roles and RoleBindings exist?
 
 ```bash
 kubectl get role,rolebinding -n three-tier
@@ -314,27 +318,37 @@ kubectl get role,rolebinding -n three-tier
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:** fill in the table by running each line (`yes` / `no`):
+Fill in the table by running each line. Can `jane` (group `dev-readonly`) list Pods in `three-tier`?
 
 ```bash
 kubectl auth can-i list pods -n three-tier --as=jane --as-group=dev-readonly
 ```
 
+Can `jane` read Secrets?
+
 ```bash
 kubectl auth can-i get secrets -n three-tier --as=jane --as-group=dev-readonly
 ```
+
+Can `jane` delete Pods?
 
 ```bash
 kubectl auth can-i delete pods -n three-tier --as=jane --as-group=dev-readonly
 ```
 
+Can `jane` list Pods in `kube-system`?
+
 ```bash
 kubectl auth can-i list pods -n kube-system --as=jane --as-group=dev-readonly
 ```
 
+Can `ravi` (group `dev-debug`) read Pod logs?
+
 ```bash
 kubectl auth can-i get pods --subresource=log -n three-tier --as=ravi --as-group=dev-debug
 ```
+
+Can `ravi` open a shell in a Pod (`exec`)?
 
 ```bash
 kubectl auth can-i create pods --subresource=exec -n three-tier --as=ravi --as-group=dev-debug
@@ -363,11 +377,13 @@ kubectl auth can-i --list -n three-tier --as=ravi --as-group=dev-debug
 
 📍 **Where:** 🖥️ Bastion
 
-▶️ **Do:** can the backend's identity read Pods or Secrets?
+Can the backend's identity (its ServiceAccount) list Pods?
 
 ```bash
 kubectl auth can-i list pods -n three-tier --as=system:serviceaccount:three-tier:backend
 ```
+
+Can it read Secrets?
 
 ```bash
 kubectl auth can-i get secrets -n three-tier --as=system:serviceaccount:three-tier:backend
