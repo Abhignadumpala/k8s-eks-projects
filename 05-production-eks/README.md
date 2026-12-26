@@ -3,6 +3,36 @@
 Build a **production-style Kubernetes platform on AWS (EKS)** and run a 3-tier app on it: **frontend → backend → MySQL**.
 Every step explains **what** you are doing and **why**, with every piece of code explained, so you can follow it even if this is your first EKS project.
 
+## 🎯 What we are going to do in this project
+
+In this project we build a **production-style platform on AWS EKS** and deploy a **3-tier app** on it: nginx frontend, Node.js backend and MySQL. It has **two parts**:
+
+**1. The platform**
+- Create the infrastructure with **Terraform**: a VPC across 3 AZs, an EKS cluster with private worker nodes, a bastion and ECR.
+- Package the app as a **Helm chart**. Traffic flows **user → ALB → frontend → backend → MySQL** on an EBS volume.
+- Make it production-ready: **RBAC**, **Secrets Manager with Pod Identity**, **Kyverno** policies, **Istio mTLS**, **HPA and Karpenter** autoscaling, and **Prometheus and Grafana**.
+
+**2. The pipeline**
+- A developer creates a **feature branch** and raises a **PR**.
+- **PR checks** run tests, a test Docker build and a Trivy scan.
+- After approval, the code is **merged into main**, which triggers CI to build the **real image**, scan it, **push it to ECR** with the commit SHA and **sign** it.
+- CI commits the new tag to the **staging** values file, and **Argo CD deploys staging automatically**.
+- For **prod**, CI opens a **promotion PR**. A lead approves it, and Argo CD deploys the **same image** to production as a **canary release**.
+
+```
+feature branch → PR (checks) → main → CI: build → scan → ECR → sign
+             → Argo CD → staging (auto) → promotion PR + lead approval → Argo CD → prod (canary)
+```
+
+> **In short:** GitHub Actions handles **CI**, Argo CD handles **CD**, and every change goes **feature branch → PR → main → staging → prod**.
+
+<details>
+<summary>🎤 The same thing as an interview answer (click to open)</summary>
+
+> "I built a production-style platform on AWS EKS and deployed a 3-tier app on it: nginx frontend, Node.js backend and MySQL. I'll explain it in two parts. **The platform:** I created the infrastructure with Terraform: a VPC across 3 AZs, an EKS cluster with private worker nodes, a bastion and ECR. I packaged the app as a Helm chart; traffic flows user → ALB → frontend → backend → MySQL on an EBS volume. To make it production-ready I added RBAC, Secrets Manager with Pod Identity, Kyverno policies, Istio mTLS, HPA and Karpenter autoscaling, and Prometheus and Grafana. **The pipeline:** a developer creates a feature branch and raises a PR. PR checks run tests, a test Docker build and a Trivy scan. After approval, the code is merged into main, which triggers CI to build the real image, scan it, push it to ECR with the commit SHA and sign it. CI then commits the new tag to the staging values file, and Argo CD deploys staging automatically. For prod, CI opens a promotion PR; a lead approves it, and Argo CD deploys the same image to production as a canary release. So GitHub Actions handles CI, Argo CD handles CD, and every change goes feature branch → PR → main → staging → prod."
+
+</details>
+
 ## About this project
 
 | Item | Value |
