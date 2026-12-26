@@ -28,7 +28,7 @@ Every step explains **what** you are doing and **why**, with every piece of code
 | 07 | **[Policy guardrails](./step-07-kyverno/README.md)** | Block untrusted registries, `:latest`, missing limits, AWS keys, unsigned images; roll out a policy safely (Audit → Deny) | Kyverno (CEL policies), PolicyReports |
 | 08 | **[Service mesh](./step-08-istio-mtls/README.md)** | Encrypt traffic and allow only frontend → backend → db | Istio ambient, mTLS, AuthorizationPolicy |
 | 09 | **[High availability](./step-09-high-availability/README.md)** | Survive Pod/node failures, scale Pods and nodes automatically | Probes, spread, PDB, HPA, Karpenter, Spot |
-| 10 | **[GitOps + canary](./step-10-gitops-canary/README.md)** | `git push` → CI builds and signs → Argo CD deploys → canary release | GitHub Actions OIDC, Argo CD, Argo Rollouts |
+| 10 | **[GitOps + canary](./step-10-gitops-canary/README.md)** | Feature branch → PR checks → merge → CI builds and signs once → staging → promotion PR → prod canary | Branching strategy, protected main, CODEOWNERS, GitHub Actions OIDC, Argo CD, Argo Rollouts |
 | 11 | **[Observability](./step-11-observability/README.md)** | Metrics, dashboards and alerts that really fire | Prometheus, Grafana, Alertmanager |
 | 12 | **[Break & fix](./step-12-break-and-fix/README.md)** | Break the app 5 ways and debug it like on-call | Troubleshooting method |
 | 13 | **[Clean up](./step-13-cleanup/README.md)** | Delete everything in the right order | Cost control |
@@ -47,18 +47,20 @@ Every step explains **what** you are doing and **why**, with every piece of code
 │   └── terraform.tfvars           ← the only Terraform file you edit
 ├── app/                           ← the 3-tier app source (frontend, backend, docker-compose)
 ├── helm/three-tier/               ← the production Helm chart for the app
-├── gitops/values-prod.yaml        ← production settings Argo CD deploys (CI updates image tags here)
+├── gitops/
+│   ├── values-staging.yaml        ← staging settings (CI writes the new image tag after every merge)
+│   └── values-prod.yaml           ← production settings (changed only by an approved promotion PR)
 ├── platform/
 │   ├── values/                    ← Helm values for every platform tool
 │   ├── policies/                  ← Kyverno policies
 │   ├── karpenter/                 ← NodePool + test workload
-│   ├── argocd/                    ← the Argo CD Application
+│   ├── argocd/                    ← the Argo CD Applications (prod + staging)
 │   ├── k8s/                       ← namespace, RBAC, secret store, alerts, test Pods
 │   └── rebuild.sh                 ← reinstall everything after a destroy
 └── step-01-... step-13-.../README.md   ← the guides
 ```
 
-The CI workflow is at the repo root: `.github/workflows/prod-eks-ci.yml` (you write it in Step 10).
+The 2 workflows are at the repo root: `.github/workflows/prod-eks-pr-checks.yml` (PR checks) and `.github/workflows/prod-eks-ci.yml` (build, staging, prod PR). You write both in Step 10. `.github/CODEOWNERS` makes prod changes need approval.
 
 ## Where each command runs
 
@@ -97,7 +99,7 @@ Your `terraform.tfvars` keeps the switches you turned on, so the next `terraform
 | # | Where | Do |
 |---|---|---|
 | 1 | 💻 | `cd ~/k8s-eks-projects/05-production-eks/terraform && terraform apply` (~20 min) |
-| 2 | 💻 | Images are gone (ECR was deleted). Finished Step 10? GitHub → **Actions → prod-eks CI → Run workflow**. Otherwise repeat [Step 02](./step-02-secure-images/README.md) Tasks 4–8 (5 min) |
+| 2 | 💻 | Images are gone (ECR was deleted). Finished Step 10? GitHub → **Actions → prod-eks CI → Run workflow**, then approve and merge the promotion PR it opens. Otherwise repeat [Step 02](./step-02-secure-images/README.md) Tasks 4–8 (5 min) |
 | 3 | 🖥️ | ssh to the bastion, then: `git clone https://github.com/Abhignadumpala/k8s-eks-projects.git ~/k8s-eks-projects` and the 2 `~/.bashrc` lines from [Step 03 Task 2](./step-03-deploy-app/README.md#task-2--get-the-code-on-the-bastion) |
 | 4 | 🖥️ | `bash ~/k8s-eks-projects/05-production-eks/platform/rebuild.sh <last step you finished>` (e.g. `9`) |
 | 5 | 🖥️ | `kubectl get pods -A` → all Running. Continue with your next step |

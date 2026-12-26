@@ -1,0 +1,3 @@
+# Step 10 (05-production-eks): a change to PRODUCTION needs the code owner's approval.
+# The promotion PR the CI bot opens changes this file, so GitHub asks you to review it.
+/05-production-eks/gitops/values-prod.yaml  @Abhignadumpala

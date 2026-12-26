@@ -17,8 +17,10 @@ spec:
     timeoutSeconds: 15
   matchConstraints:
     namespaceSelector:
-      matchLabels:
-        kubernetes.io/metadata.name: three-tier
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [three-tier, three-tier-staging]
     resourceRules:
       - apiGroups: [""]
         apiVersions: [v1]

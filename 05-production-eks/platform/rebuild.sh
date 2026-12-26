@@ -106,6 +106,7 @@ if (( STEP >= 10 )); then
     sudo install -m 0755 /tmp/kubectl-argo-rollouts /usr/local/bin/
   fi
   envsubst '${ACCOUNT_ID}' < "$ROOT/platform/argocd/three-tier-app.yaml" | kubectl apply -f -
+  envsubst '${ACCOUNT_ID}' < "$ROOT/platform/argocd/three-tier-staging-app.yaml" | kubectl apply -f -
 elif (( STEP >= 3 )); then
   say "Steps 03–09: app with Helm"
   helm upgrade --install three-tier "$ROOT/helm/three-tier" -n three-tier \

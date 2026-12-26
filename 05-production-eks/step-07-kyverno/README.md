@@ -193,8 +193,10 @@ spec:
   validationActions: [Deny]
   matchConstraints:
     namespaceSelector:
-      matchLabels:
-        kubernetes.io/metadata.name: three-tier
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [three-tier, three-tier-staging]
     resourceRules:
       - apiGroups: [""]
         apiVersions: [v1]
@@ -215,7 +217,7 @@ spec:
 | Line | Explained |
 |---|---|
 | `validationActions: [Deny]` | Refuse bad Pods. (`[Audit]` = only report them: a safe way to roll out a new rule) |
-| `namespaceSelector ... three-tier` | Only our app namespace. System namespaces are not touched |
+| `namespaceSelector ... In [three-tier, three-tier-staging]` | Only our 2 app namespaces: prod and staging (Step 10 adds staging). System namespaces are not touched |
 | `resourceRules` | Pods, when created or updated |
 | `variables.containers` | Normal containers **plus** init containers (attackers like to hide in init containers) |
 | `.all(c, ... \|\| ...)` | Every container's image must start with one of the 2 allowed prefixes |
