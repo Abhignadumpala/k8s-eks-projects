@@ -167,7 +167,7 @@ creates the MACHINES                 installs SOFTWARE (pods)         decides WH
 
 | Pod | Toleration for the taint? | nodeSelector | Lands on |
 |---|---|---|---|
-| **Tools** (LB Controller, Kyverno, Argo CD, Prometheus…) | ❌ No | none / `role=system` | 🟦 **System only**: the taint keeps them off app nodes |
+| **Tools** (LB Controller, Kyverno, Argo CD, Prometheus…) | ❌ No | none (in this project) | 🟦 **System only**: the taint keeps them off app nodes. Real prod often adds `nodeSelector: role=system` too |
 | **My app** (frontend, backend, mysql) | ✅ `workload=app` | `role=app` | 🟩 **App only** |
 | **DaemonSets** (vpc-cni, kube-proxy, ebs-csi-node…) | ✅ Tolerate everything | none | 🟦 + 🟩 **every node** |
 
