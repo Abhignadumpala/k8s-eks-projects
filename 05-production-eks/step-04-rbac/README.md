@@ -159,6 +159,8 @@ Developer ──SSO──► IAM role ──access entry──► group dev-read
            (AWS)                (the bridge)        (Kubernetes)
 ```
 
+Example only (don't run it in the lab): map a developer IAM role to the group `dev-readonly`:
+
 ```bash
 aws eks create-access-entry --cluster-name abhigna-prod --principal-arn arn:aws:iam::<account-id>:role/<developer-role> --kubernetes-groups dev-readonly
 ```
