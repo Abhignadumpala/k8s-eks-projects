@@ -1054,3 +1054,19 @@ Internet ──► ALB ──► frontend ×2 ──► backend ×2 ──► my
 - "Terraform gives the controller its IAM role through Pod Identity; Helm installs the controller; the Ingress makes it create the ALB."
 - "MySQL runs as a StatefulSet with a PVC, so a new Pod reattaches the same EBS volume and no data is lost."
 - "The readiness probe keeps the backend out of the Service until the database answers."
+
+### 🔁 Re-run on 27 Dec 2026 (same cluster kept running overnight)
+
+| # | What happened | Result |
+|---|---|---|
+| 1 | Task 1 skipped: `enable_lb_controller = true` was already on, so Step 01's apply made **86** (82 + 4) | ✅ |
+| 2 | Installed LB Controller 3.6.3 + the chart; **backend stuck `0/1`**, logs `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED` | ❌ → fixed |
+| 3 | Cause: the Step 02 security upgrade (`mysql2` 3.27) refuses MySQL 8.4's RSA key exchange over plain TCP. Reproduced locally with MySQL 8.4 in Docker | 🔍 |
+| 4 | Fix: backend connects over **TLS**; shipped as new immutable tag **`v2`** (Trivy 0, signed, verified) | ✅ |
+| 5 | `helm upgrade --reuse-values --set backend.image.tag=v2` → 2 new backend Pods `1/1`, `DB ready` | ✅ |
+| 6 | ALB: `/` → **200**, `/api/ready` → `ready`, browser shows **backend version: v2**, 2 tasks | ✅ |
+| 7 | Deleted `mysql-0` → nginx **502** while backends were unready → MySQL back in ~1 min → **same 2 tasks** | ✅ |
+
+> Details: [TROUBLESHOOTING.md #1](./TROUBLESHOOTING.md#1-backend-01-public_key_retrieval_not_allowed)
+
+**Interview line:** "A dependency security upgrade broke my DB login. I read the error code in the logs, reproduced it locally, fixed it with TLS, and shipped it as a new signed tag with `helm upgrade`. The readiness probe kept traffic off the broken pods the whole time."
