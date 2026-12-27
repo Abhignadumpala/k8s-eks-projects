@@ -2,6 +2,52 @@
 
 [⬅ Back to the project overview](../README.md) · [Step 02 ➡](../step-02-secure-images/README.md)
 
+## 📝 Summary: what Step 01 created
+
+One `terraform apply` from the laptop created **86 resources** in about 15–20 minutes.
+
+```
+                         Internet
+                            │
+┌──────────── VPC 10.0.0.0/16 · eu-north-1 · 3 AZs ────────────┐
+│ Public subnets (3):   🖥️ Bastion · NAT gateway · (ALB later)  │
+│ Private subnets (3):  System nodes (2) · App nodes (2, 🚫)   │
+└───────────────────────────────────────────────────────────────┘
+        EKS control plane "abhigna-prod" v1.36 (run by AWS)
+        ECR: prod-frontend, prod-backend
+```
+
+| # | What | Details |
+|---|---|---|
+| 1 | **VPC** | `10.0.0.0/16` across 3 AZs: 3 public + 3 private subnets, an internet gateway, **1 NAT gateway** (to save cost; real prod uses 1 per AZ) |
+| 2 | **EKS cluster** | `abhigna-prod`, Kubernetes **1.36**. AWS runs the control plane. Secrets encrypted with **KMS**, control-plane logs in CloudWatch |
+| 3 | **System node group** | 2 × `m7i-flex.large`, label `role=system`, for cluster tools |
+| 4 | **App node group** | 2 × `m7i-flex.large`, label `role=app` + **taint** `workload=app:NoSchedule`, for app pods only |
+| 5 | **Add-ons** | **Pod Identity agent** (pods get AWS access with no keys) and the **EBS CSI driver** (creates EBS disks for PVCs, with its own Pod Identity role) |
+| 6 | **Node security** | IMDSv2 with **hop limit 1** (pods can't use the node's IAM role), **SSM** access instead of SSH keys, private subnets only |
+| 7 | **Bastion** | Ubuntu 22.04 `m7i-flex.large` in a public subnet. Installs AWS CLI, kubectl, eksctl and helm at boot. Its IAM role has **cluster-admin** access through an EKS access entry |
+| 8 | **ECR** | 2 repos, `prod-frontend` and `prod-backend`, with **immutable tags** and **scan on push** |
+| 9 | **IAM + OIDC** | Roles for the cluster, nodes, EBS CSI and bastion, plus the OIDC provider (for IRSA) |
+| 10 | **LB Controller role** | Pod Identity role for the AWS Load Balancer Controller, created because `enable_lb_controller = true`, used in Step 03 |
+
+> **Not from Terraform:** vpc-cni, CoreDNS and kube-proxy are installed by EKS itself (self-managed defaults). In production, make them managed add-ons too.
+
+### Outputs you use next
+
+| Output | Use |
+|---|---|
+| `bastion_ssh_command` | The `ssh -i ~/.ssh/abhigna-eks-key.pem ubuntu@<bastion-ip>` command to get into the bastion |
+| `ecr_repository_urls` | Where you push the images in Step 02 |
+| `configure_kubectl` | The bastion already ran it; it connects kubectl to the cluster |
+
+> The bastion IP changes on every `apply`.
+
+### Interview line
+
+> "With Terraform I created a VPC across 3 AZs with public and private subnets, an EKS 1.36 cluster with two managed node groups (a system group for tools and a tainted app group for workloads), the Pod Identity agent and the EBS CSI driver, IMDSv2 with hop limit 1, a bastion with cluster-admin access through an EKS access entry, and ECR repositories with immutable tags and scan on push."
+
+---
+
 ## What you will build in this step
 
 **A production-grade EKS cluster**: the network, the cluster, two groups of worker machines, a bastion to manage it, and a private image registry. All of it is created by the Terraform code in [`../terraform`](../terraform).

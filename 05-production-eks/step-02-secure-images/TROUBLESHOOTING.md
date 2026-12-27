@@ -14,6 +14,7 @@ Every problem from the **real run (22 Nov 2026)**, plus other common errors. Eac
 | 6 | [ECR finds CRITICAL/HIGH that Trivy passed](#6-ecr-finds-criticalhigh-that-trivy-passed) | 6 |
 | 7 | [`cosign sign`: `401 Unauthorized`](#7-cosign-sign-401-unauthorized) | 8 |
 | 8 | [Trivy: frontend 6 HIGH in `libxml2` (old cached layer, 28 Nov rerun)](#8-trivy-frontend-6-high-in-libxml2-old-cached-layer) | 5 |
+| 9 | [Trivy: backend 13 HIGH + `mysql2`, frontend 13 HIGH (26 Dec rerun)](#9-trivy-backend-13-high-alpine--1-high-in-mysql2-frontend-13-high) | 5 |
 | — | [Other common errors](#other-common-errors) | — |
 
 ---
@@ -208,6 +209,44 @@ docker build --no-cache --pull --provenance=false -t $ECR/prod-frontend:v1 ./fro
 > ✅ Trivy `Total: 0`, exit code `0`.
 
 **Lesson:** the Docker cache can hide new security fixes. CI builds images fresh (Step 10), and real teams rebuild images on a schedule.
+
+---
+
+## 9. Trivy: backend 13 HIGH (Alpine) + 1 HIGH in `mysql2`, frontend 13 HIGH
+
+**What I saw** (rebuild one month later, 2026-12-26):
+
+```
+prod-backend:v1 (alpine 3.24.4)   Total: 13 (HIGH: 13)   busybox 1.37.0-r31 → fixed 1.37.0-r35, libssl3/libcrypto3 3.5.9-r1 → 3.5.10-r0
+Node.js (node-pkg)                Total: 1  (HIGH: 1)    mysql2 3.24.6 → fixed 3.25.0 (SQL injection, CVE-2026-139877)
+prod-frontend:v1 (alpine 3.24.2)  Total: 13 (HIGH: 13)   same busybox + openssl CVEs
+```
+
+**Why:** 2 different causes.
+
+| Finding | Type (section header) | Cause |
+|---|---|---|
+| busybox, openssl | OS package (`alpine`) | `CACHED` `apk upgrade` layer from last month (same as #8) |
+| mysql2 | App library (`node-pkg`) | `package-lock.json` pinned the old version |
+
+**Fix:**
+
+Upgrade the library inside `app/backend` (updates `package.json` + `package-lock.json`):
+
+```bash
+npm install mysql2@^3.25.0
+```
+
+Rebuild both images without the cache:
+
+```bash
+docker build --no-cache --pull --provenance=false -t $ECR/prod-backend:v1 ./backend
+docker build --no-cache --pull --provenance=false -t $ECR/prod-frontend:v1 ./frontend
+```
+
+> ✅ Lock file has `mysql2 3.27.0`, Trivy exit code `0` for both, ECR scan `{}` (no findings).
+
+**Lesson:** read the section header first: OS package → rebuild from a patched base, app library → bump the version in the lock file.
 
 ---
 
