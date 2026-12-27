@@ -357,6 +357,86 @@ Task 8  Sign and verify                 💻
 
 ---
 
+## 🔁 Coming back on another day? Read this first
+
+### 1. Changing code = a new image with a new tag
+
+**Definition:** an image is a **frozen copy** of the code at the moment you built it. Pods run the **image**, not the files on your laptop.
+
+- Edit `server.js` → the running pod does **not** change.
+- ECR tags are **immutable**: once `v1` exists, it can never be overwritten.
+- So every fix is: build **`v2`** → Trivy → push → sign → `helm upgrade --set backend.image.tag=v2`.
+
+```
+Yesterday: server.js (old)   ──build──► v1 🧊 (frozen)  ──► running in EKS
+Today:     server.js (+ fix) ──build──► v2 🧊 (frozen)  ──► helm upgrade → new pods
+```
+
+| Question | Answer |
+|---|---|
+| I changed the code. Does the pod see it? | ❌ No. Pods run the image |
+| Can I edit the code inside the running pod? | ❌ No. Containers are immutable; a restart brings the old code back |
+| Can I overwrite `v1` with the fix? | ❌ No. Tags are immutable in ECR |
+| What then? | ✅ Build a **new tag** (Step 10: CI does it automatically on every merge) |
+
+> **Interview one-liner:** "Images are immutable and so are my ECR tags, so every code change ships as a new tag that is scanned, signed and rolled out with Helm."
+
+### 2. `export` variables are gone in a new terminal
+
+**Definition:** `export NAME=value` saves a variable **only in the memory of that terminal**. Close the terminal (or restart VS Code / the laptop) and it's gone.
+
+```
+Terminal opened ──► export ECR=... ──► ✅ $ECR works
+        │  terminal closed / VS Code restarted / reboot
+New terminal    ──► echo $ECR      ──► (empty) ❌
+```
+
+| Where you set it | Lasts |
+|---|---|
+| `export ECR=...` typed in a terminal | Until **that terminal** closes |
+| A line in `~/.bashrc` | **Every new terminal** (bash reads it at startup) |
+
+Make them permanent once (laptop; the bastion does this in Step 03, Task 2):
+
+```bash
+echo 'export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)' >> ~/.bashrc
+echo 'export ECR=$ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com' >> ~/.bashrc
+```
+
+### 3. ECR logins expire after 12 hours: log in again for BOTH tools
+
+**Definition:** `aws ecr get-login-password` swaps your **IAM credentials** for a **temporary ECR password, valid 12 hours**. You never type a password.
+
+- `|` pipes the password straight into the next command (never shown on screen).
+- `--username AWS` is always `AWS` for ECR.
+- **Snap Docker** and **Cosign** save their logins in **different files**, so each needs its own login.
+
+```
+docker login  → ~/snap/docker/.../config.json   (Docker reads this)
+cosign login  → ~/.docker/config.json           (Cosign reads this)
+```
+
+Log in Docker at the start of each session:
+
+```bash
+aws ecr get-login-password --region eu-north-1 | docker login --username AWS --password-stdin $ECR
+```
+
+Log in Cosign at the start of each session:
+
+```bash
+aws ecr get-login-password --region eu-north-1 | cosign login --username AWS --password-stdin $ECR
+```
+
+| Error | Means | Fix |
+|---|---|---|
+| `DENIED: Your authorization token has expired` | Login is older than 12 h | Run the login again for that tool |
+| `401 Unauthorized` (cosign) | Cosign never logged in (snap path) | `cosign login` ([#7](./TROUBLESHOOTING.md#7-cosign-sign-401-unauthorized)) |
+
+> **Interview one-liner:** "ECR login uses IAM, not a stored password: the CLI exchanges my IAM credentials for a 12-hour token. In CI the same works with OIDC, so there are no long-lived secrets."
+
+---
+
 ## Task 1 — Docker works without sudo
 
 📍 **Where:** 💻 Terminal

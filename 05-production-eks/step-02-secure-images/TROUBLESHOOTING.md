@@ -15,6 +15,7 @@ Every problem from the **real run (22 Nov 2026)**, plus other common errors. Eac
 | 7 | [`cosign sign`: `401 Unauthorized`](#7-cosign-sign-401-unauthorized) | 8 |
 | 8 | [Trivy: frontend 6 HIGH in `libxml2` (old cached layer, 28 Nov rerun)](#8-trivy-frontend-6-high-in-libxml2-old-cached-layer) | 5 |
 | 9 | [Trivy: backend 13 HIGH + `mysql2`, frontend 13 HIGH (26 Dec rerun)](#9-trivy-backend-13-high-alpine--1-high-in-mysql2-frontend-13-high) | 5 |
+| 10 | [`cosign sign`: `DENIED: Your authorization token has expired` (27 Dec)](#10-cosign-sign-denied-your-authorization-token-has-expired) | 8 |
 | — | [Other common errors](#other-common-errors) | — |
 
 ---
@@ -247,6 +248,28 @@ docker build --no-cache --pull --provenance=false -t $ECR/prod-frontend:v1 ./fro
 > ✅ Lock file has `mysql2 3.27.0`, Trivy exit code `0` for both, ECR scan `{}` (no findings).
 
 **Lesson:** read the section header first: OS package → rebuild from a patched base, app library → bump the version in the lock file.
+
+---
+
+## 10. `cosign sign`: `DENIED: Your authorization token has expired`
+
+**What I saw** (27 Dec 2026, signing backend `v2` the day after `cosign login`):
+
+```
+GET https://<account>.dkr.ecr.eu-north-1.amazonaws.com/v2/prod-backend/manifests/sha256:b37a...: DENIED: Your authorization token has expired. Reauthenticate and try again.
+```
+
+**Why:** the cosign login in `~/.docker/config.json` was ~16 h old (ECR tokens last **12 h**). Today's `docker login` refreshed only the **snap** file (`~/snap/docker/.../config.json`), which cosign doesn't read.
+
+**Fix:** log cosign in again, then sign:
+
+```bash
+aws ecr get-login-password --region eu-north-1 | cosign login --username AWS --password-stdin $ECR
+```
+
+> ✅ `cosign sign` → `Pushing signature to: ...`, `cosign verify` → OK.
+
+**Lesson:** at the start of each session log in **both** tools: `docker login` and `cosign login`.
 
 ---
 
