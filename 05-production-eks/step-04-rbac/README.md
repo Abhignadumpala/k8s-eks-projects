@@ -487,3 +487,36 @@ Pods that don't call the Kubernetes API shouldn't carry an API token. A stolen t
 
 **Q6. Why not give developers `exec`?**
 `exec` is a shell inside a running container: they could read mounted secrets or change the app. Logs and port-forward are usually enough for debugging.
+
+---
+
+## 📝 Summary: what we did in Step 04 ✅
+
+**One line:** gave **people** only the access they need (read-only or debug, in one namespace) and gave the **app** no Kubernetes access at all, then proved it with `kubectl auth can-i`.
+
+```
+PEOPLE                                              APPS
+group dev-readonly ─RoleBinding─► ClusterRole view   backend / frontend / mysql ServiceAccounts
+   read most things in three-tier, NO secrets           0 RBAC permissions
+group dev-debug ─RoleBinding─► Role pod-debugger        automountServiceAccountToken: false
+   pods + logs + port-forward, NO exec                  → no API token inside the Pod
+```
+
+| Task | What we did | Result |
+|---|---|---|
+| 1 | Looked at the built-in ClusterRoles `cluster-admin`, `admin`, `edit`, `view` | `view` can't read Secrets |
+| 2 | Applied `platform/k8s/rbac-developer.yaml` | Role `pod-debugger` + 2 RoleBindings in `three-tier` |
+| 3 | Tested people with impersonation (`--as`, `--as-group`) | dev-readonly: list pods ✅, secrets ❌, delete ❌, kube-system ❌ · dev-debug: logs ✅, exec ❌ |
+| 4 | Tested the app's ServiceAccounts | backend: list pods **no**, get secrets **no**; token folder **doesn't exist** in the Pod |
+
+### What I saw (27 Dec 2026)
+
+```
+kubectl auth can-i list pods   -n three-tier --as=system:serviceaccount:three-tier:backend   → no
+kubectl auth can-i get secrets -n three-tier --as=system:serviceaccount:three-tier:backend   → no
+kubectl exec ... ls /var/run/secrets/kubernetes.io/serviceaccount   → No such file or directory
+```
+
+➡️ Even if an attacker breaks into the backend Pod, there is **no token** to call the Kubernetes API, and the ServiceAccount has **no permissions** anyway.
+
+**Interview line:** "I applied least privilege to people and apps: developers get the built-in `view` ClusterRole through a namespace RoleBinding, debuggers get a custom Role with logs and port-forward but no exec, and my app ServiceAccounts have zero RBAC and no mounted token. I verified all of it with `kubectl auth can-i` and impersonation."
