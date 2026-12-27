@@ -58,6 +58,57 @@ group dev-readonly ──► RoleBinding ──► ClusterRole "view"   ──�
 
 > **Interview one-liner:** "A Role says what is allowed, a RoleBinding says who gets it; RoleBinding is per namespace, ClusterRoleBinding is cluster-wide, and everything is denied by default."
 
+### The 3 combinations
+
+| Combination | Result | Example in this project |
+|---|---|---|
+| **Role + RoleBinding** | Permissions in **one namespace** | `pod-debugger` → group `dev-debug` in `three-tier` (this step) |
+| **ClusterRole + ClusterRoleBinding** | Permissions **everywhere** | Bastion group `bastion-admin` → `cluster-admin` (Step 01) |
+| **ClusterRole + RoleBinding** ⭐ | A ready-made role, used **in one namespace only** | `view` → group `dev-readonly` in `three-tier` (this step) |
+
+> ⭐ Most common in real teams: reuse the built-in `view` / `edit` / `admin` ClusterRoles, and limit them with a RoleBinding.
+
+### Namespace-scoped vs cluster-scoped resources
+
+**Definition:** a **namespace-scoped** resource lives **inside one namespace**. A **cluster-scoped** resource belongs to the **whole cluster** (no namespace).
+
+- A Role can only give access to **namespace-scoped** resources.
+- Access to **cluster-scoped** resources (nodes, PVs, namespaces) needs a **ClusterRole + ClusterRoleBinding**.
+- **PVC vs PV:** the PVC (the app's *request*) is namespaced; the PV (the *actual disk*) is cluster-scoped.
+
+```
+CLUSTER  ── Nodes · Namespaces · PVs · StorageClasses · ClusterRoles · CRDs · IngressClass
+ ├── namespace three-tier   ── Pods · Deployments · StatefulSet · Services · Ingress · Secrets · PVCs · SAs · Roles
+ └── namespace kube-system  ── LB Controller Deployment · CoreDNS · ...
+```
+
+| Namespace-scoped | Example in this project | Cluster-scoped | Example in this project |
+|---|---|---|---|
+| **Pod** | `backend-d75bd4cfd-56b59` | **Node** | `ip-10-0-101-47…` (4 nodes) |
+| **Deployment** / ReplicaSet | `backend`, `frontend` | **Namespace** | `three-tier`, `kube-system` |
+| **StatefulSet** | `mysql` | **PersistentVolume (PV)** | MySQL's EBS disk |
+| **Service** | `backend`, `frontend`, `mysql` | **StorageClass** | `gp3` |
+| **Ingress** | `frontend` (made the ALB) | **ClusterRole / ClusterRoleBinding** | `view`, `cluster-admin`, `bastion-admin` |
+| **ConfigMap / Secret** | `mysql-secret` | **IngressClass** | `alb` |
+| **PVC** | `data-mysql-0` | **CRD** | `targetgroupbindings.elbv2.k8s.aws` |
+| **ServiceAccount** | `backend`, `aws-load-balancer-controller` | **Webhook configurations** | LB Controller's Mutating/Validating webhooks |
+| **Role / RoleBinding** | `pod-debugger`, `dev-readonly-view` | | |
+| HPA, PDB, NetworkPolicy | Steps 05 and 09 | | |
+
+List every namespace-scoped resource type (the `NAMESPACED` column says `true`):
+
+```bash
+kubectl api-resources --namespaced=true
+```
+
+List every cluster-scoped resource type:
+
+```bash
+kubectl api-resources --namespaced=false
+```
+
+> **Interview one-liner:** "Pods, Deployments, Services, Secrets and PVCs live in a namespace; Nodes, Namespaces, PVs, StorageClasses, ClusterRoles and CRDs are cluster-wide. That's why access to nodes or PVs needs a ClusterRole, not a Role."
+
 ### Verbs
 
 **Definition:** a **verb** is the **action** in an RBAC rule, like a word in a sentence: "**list** pods", "**delete** deployments".
