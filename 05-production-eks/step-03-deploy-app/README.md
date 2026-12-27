@@ -69,6 +69,112 @@ helm/three-tier/  (chart)        values.yaml            helm install
 
 > **Interview one-liner:** "Helm packages Kubernetes YAML into a chart with templates and values, so we install, upgrade and roll back the whole app with one command."
 
+### Helm vs Ansible
+
+**Definition:** both install software, but in different places. **Ansible** sets up **servers** over SSH. **Helm** installs **apps into a Kubernetes cluster** through the API server.
+
+- Ansible: `dnf install nginx` → nginx runs on **that server**.
+- Helm: `helm install kyverno` → Kyverno pods run **in the cluster**.
+- Helm is to Kubernetes what `dnf`/`apt` is to a Linux server.
+
+**Analogy 🏠:** Ansible is the electrician who goes into each house and wires it. Helm is the moving company that drops ready-made furniture into a building that's already wired (Kubernetes).
+
+```
+ANSIBLE (servers)                         HELM (Kubernetes)
+───────────────────                       ─────────────────────
+💻 laptop                                  🖥️ bastion
+  │ SSH                                     │ HTTPS (API)
+  ▼                                         ▼
+EC2 frontend  → install nginx             EKS API server
+EC2 catalogue → install node                │ creates
+EC2 mongodb   → install mongo               ▼
+(you configure each machine)              Pods on nodes (the containers bring their own setup)
+```
+
+| | **Ansible** | **Helm** |
+|---|---|---|
+| Installs software **on** | A server (VM, EC2) | A Kubernetes cluster |
+| Talks to | Each server over **SSH** | The **Kubernetes API server** |
+| One "package" | A Linux package (`dnf install nginx`) | A **chart** (`helm install argo-cd`) |
+| Comes from | A dnf/apt repo | A Helm chart repo (`helm repo add`) |
+| Settings | Variables in the playbook | `values.yaml` / `--set` |
+| Upgrade / remove | Re-run the playbook / `dnf remove` | `helm upgrade` / `helm uninstall` |
+| My example | **RoboShop Ansible**: 10 playbooks configured 11 EC2 servers | **This project**: one `helm install` deploys frontend + backend + MySQL |
+
+> **Interview one-liner:** "Ansible configures servers over SSH. Helm packages and deploys apps into Kubernetes through the API. Helm is to Kubernetes what dnf/apt is to a Linux server."
+
+#### Why this project doesn't need Ansible
+
+In RoboShop I installed software **on each server**. In Kubernetes, that work is done in other places:
+
+| Job | RoboShop (Ansible) | This project (no Ansible) |
+|---|---|---|
+| Install the app software | Ansible `dnf install` on each EC2 | It's **inside the Docker image** (Dockerfile, Step 02) |
+| Configure the app | Ansible templates config files | **Helm values** → ConfigMaps / env / Secrets |
+| Set up the worker machines | Ansible | **EKS node groups** (AWS AMI + launch template, Step 01) |
+| Set up the bastion | n/a | Terraform **user_data** script at boot |
+| Create the infra | Terraform | Terraform |
+
+➡️ Containers are **immutable**: you never log in and change them. You build a new image instead, so there's no server to configure.
+
+> **When teams still use Ansible with Kubernetes:** VMs outside the cluster (Jenkins, a bastion, an on-prem DB), and self-managed clusters (kubeadm, Kubespray, which is built on Ansible).
+
+### Who sets what: Dockerfile vs Helm vs Kubernetes
+
+**Definition:** Helm doesn't go **inside** containers. The **Dockerfile** decides what's inside the image, **Helm** decides how Kubernetes runs it, and **Kubernetes** starts the pods.
+
+- **Change a setting** (replicas, env var, RAM) → edit `values.yaml` → `helm upgrade` → Kubernetes **replaces** the pods.
+- **Change the code** → edit `server.js` → **build a new image** (v2) → update the tag in values.
+- Packages **inside** a container (node, nginx, busybox, openssl) come from the **Dockerfile** (`apk`, `npm`), not from Helm. That's why Trivy scans the image.
+
+```
+1. Dockerfile  → IMAGE        "what's INSIDE"    node, server.js, nginx (built once)
+2. Helm values → K8s YAML     "how to RUN it"    image tag, replicas, env, ports, disk
+3. Kubernetes  → PODS         "makes it happen"  pulls the image, starts it, restarts on crash
+```
+
+| Layer | Tool | Decides | Example in this project |
+|---|---|---|---|
+| Inside the container | **Dockerfile** | Software + code | Node.js + `server.js`, runs as a non-root user |
+| How it runs | **Helm** | Image tag, replicas, env, CPU/RAM, probes, Service, Ingress, PVC | `backend.image.tag: v1`, `DB_HOST=mysql` |
+| Running it | **Kubernetes** | Which node, pull, start, restart | Pod `backend-xxxx` on an app node |
+
+| | Ansible (RoboShop) | Helm (this project) |
+|---|---|---|
+| Changes things… | **Inside** a running server | **Nothing inside.** It replaces pods |
+| Config lives | On the server's disk | In Kubernetes objects (Deployment, ConfigMap, Secret) |
+| Mindset | Fix the pet 🐶 | Replace the cattle 🐄 |
+
+> **Interview one-liner:** "The Dockerfile defines what's inside the container. Helm defines how Kubernetes runs it. Kubernetes creates the pods. I never configure a running container; I change values or build a new image."
+
+### Terraform builds the node groups, Helm fills them
+
+**Definition:** **Terraform** creates the machines (Step 01). **Helm** installs the software as pods (Step 03+). The **Kubernetes scheduler** decides which node group each pod lands on, using the **taint** and **nodeSelector**.
+
+- Helm installs the cluster tools: LB Controller (03), External Secrets (06), Kyverno (07), Istio (08), Argo CD (10), Prometheus + Grafana (11).
+- Helm also installs **my app** (`helm/three-tier`).
+- Helm never picks a node. The pod's toleration and nodeSelector decide it.
+
+**Analogy 🏢:** Terraform constructs 2 floors (an office floor 🟦 and a shop floor 🟩). Helm delivers the desks and shelves. Kubernetes is the receptionist with the floor plan, sending each item to the right floor.
+
+```
+TERRAFORM (Step 01)                  HELM (Step 03+)                  KUBERNETES scheduler
+───────────────────                  ───────────────                  ────────────────────
+creates the MACHINES                 installs SOFTWARE (pods)         decides WHERE it runs
+🟦 System node group (role=system)   helm install kyverno, argo-cd…   → tools on 🟦 system nodes
+🟩 App node group (role=app + 🚫)    helm install three-tier          → app pods on 🟩 app nodes
+```
+
+| Pod | Toleration for the taint? | nodeSelector | Lands on |
+|---|---|---|---|
+| **Tools** (LB Controller, Kyverno, Argo CD, Prometheus…) | ❌ No | none / `role=system` | 🟦 **System only**: the taint keeps them off app nodes |
+| **My app** (frontend, backend, mysql) | ✅ `workload=app` | `role=app` | 🟩 **App only** |
+| **DaemonSets** (vpc-cni, kube-proxy, ebs-csi-node…) | ✅ Tolerate everything | none | 🟦 + 🟩 **every node** |
+
+➡️ The **taint** pushes tools away from app nodes, and the **nodeSelector** pulls app pods onto app nodes.
+
+> **Interview one-liner:** "Terraform creates the infrastructure, including a system node group and a tainted app node group. Helm installs the cluster tools and my app as pods. Kubernetes schedules them: tools go to system nodes because they don't tolerate the app taint, and app pods go to app nodes with a toleration and a nodeSelector."
+
 ### The AWS Load Balancer Controller
 
 **Definition:** the **AWS Load Balancer Controller** is a program running inside the cluster. When you create an **Ingress**, it creates a real **ALB** (Application Load Balancer) in AWS for you.
