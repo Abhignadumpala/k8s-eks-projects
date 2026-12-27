@@ -15,6 +15,12 @@ const pool = mysql.createPool({
   user: process.env.DB_USER || "appuser",
   password: process.env.DB_PASSWORD || "apppass",
   database: process.env.DB_NAME || "tasksdb",
+  // TLS to MySQL: MySQL 8.4 logs users in with caching_sha2_password, which needs
+  // a secure channel. mysql2 >= 3.25 refuses to fetch the server's RSA key over
+  // plain TCP (PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED), so we encrypt the connection.
+  // MySQL's certificate is self-signed (auto-generated), so it isn't verified here;
+  // with a managed DB (e.g. RDS) you would pass its CA bundle instead.
+  ssl: { rejectUnauthorized: false },
   waitForConnections: true,
   connectionLimit: 5,
 });

@@ -980,6 +980,8 @@ BEFORE                     DELETE POD                   AFTER (21 s later)
 
 ## Common problems
 
+> Real errors from my runs, with fixes: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md)
+
 | Symptom | Why | Fix |
 |---|---|---|
 | Ingress `ADDRESS` stays empty | The controller can't create the ALB | `kubectl logs -n kube-system deploy/aws-load-balancer-controller` · `AccessDenied` → Task 1 not applied or ServiceAccount name mismatch · `couldn't auto-discover subnets` → public subnet tags missing (Step 01 `vpc.tf`) |
