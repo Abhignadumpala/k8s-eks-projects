@@ -358,7 +358,11 @@ Test with a dry run: would the running Pods pass `restricted`?
 kubectl label --dry-run=server --overwrite ns three-tier pod-security.kubernetes.io/enforce=restricted
 ```
 
-✅ **Check:** `namespace/three-tier labeled (server dry run)` with **no** `Warning: existing pods ... violate` lines. All app Pods meet the strictest level.
+✅ **Check:** `namespace/three-tier not labeled (server dry run)`, with **no** warnings.
+
+> **"not labeled" is not an error.** It means the label `enforce=restricted` is **already there** (Step 03 created the namespace with it), so nothing changes. The real proof: every app Pod was checked against `restricted` when it was created, and all of them were allowed in.
+>
+> On a namespace **without** the label, the same command prints `labeled (server dry run)`, plus `Warning: existing pods ... violate` for any Pod that would fail. Use it that way before you turn on `restricted` for an old namespace.
 
 🎉 **Step 05 is done.**
 
@@ -391,3 +395,36 @@ The container gets almost all access to the host: devices, kernel features, the 
 
 **Q5. PSA vs Kyverno?**
 PSA is built in and checks the fixed security profiles. Kyverno adds custom rules: allowed registries, tags, signatures, required labels, and can also mutate or generate resources.
+
+## 📝 Summary: what we did in Step 05 ✅
+
+**One line:** proved that our Pods run **without root, without Linux powers and with a read-only filesystem**, and that the namespace **rejects** any Pod that breaks these rules.
+
+```
+Pod wants to start in three-tier
+        │
+        ▼
+Pod Security Admission (label enforce=restricted)
+        ├── bad-root-pod (root, privileged) ──► ❌ Forbidden, never created
+        └── frontend / backend / mysql ───────► ✅ allowed
+                 non-root · read-only disk · 0 capabilities
+```
+
+| Task | What we did | Result |
+|---|---|---|
+| 1 | Checked the user of each container with `id` | frontend `101`, backend `1000`, mysql `999`: nobody is root |
+| 2 | Tried to write files and read the capabilities | `/app` read-only ❌, `/tmp` writable ✅, all capabilities `0` |
+| 3 | Tried to create a privileged root Pod | **Forbidden**, with the 6 broken rules listed; the Pod doesn't exist |
+| 4 | Dry run of the `restricted` label | `not labeled` = the label was already on |
+
+### What I saw (29 Dec 2026)
+
+```
+touch: /app/hacked.js: Read-only file system
+CapEff: 0000000000000000
+pods "bad-root-pod" is forbidden: violates PodSecurity "restricted:latest": privileged, runAsUser=0, ...
+```
+
+➡️ Even if an attacker gets into the backend Pod, they are a normal user, can't change the app's code and have no special Linux powers.
+
+**Interview line:** "I hardened every Pod with a non-root user, a read-only root filesystem, all capabilities dropped and the RuntimeDefault seccomp profile, and enforced it with Pod Security Admission at the `restricted` level. I tested it by trying to deploy a privileged root Pod, and the API server rejected it."
