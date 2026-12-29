@@ -926,3 +926,36 @@ Create the new value in Secrets Manager, update the DB user (`ALTER USER`), let 
 
 **Q9. Why least privilege on the ESO role?**
 If ESO is compromised, the attacker gets only the secrets that role can read: one secret here, not all of Secrets Manager.
+
+## 📝 Summary: what we did in Step 06 ✅
+
+**One line:** moved the database passwords to **AWS Secrets Manager**, let **ESO** bring them into the cluster, and proved with a test Pod that **Pod Identity** gives a Pod only the access it needs.
+
+```
+Terraform ──► Secrets Manager 🏦 ──ESO + Pod Identity──► Secret "mysql-secret" ──► backend, MySQL
+AWS CLI   ──► role "uploader" (read 1 S3 bucket) ──association──► media/uploader ──► test Pod
+```
+
+| Task | What we did | Result |
+|---|---|---|
+| 1 | `enable_external_secrets = true`, `terraform apply` | 7 added: 2 passwords, secret + value, role + policy, association |
+| 2 | Looked at the secret and the associations | Secret exists; `external-secrets` is linked to its role |
+| 3 | Installed ESO with Helm | 3 Pods Running |
+| 4 | Created the ClusterSecretStore | ESO knows where to read |
+| 5 | Switched the app to the AWS secret, with a new database disk | `SecretSynced`; backend needed a **restart** ([Troubleshooting #1](./TROUBLESHOOTING.md#1-backend-stays-01-after-the-password-change)) |
+| 6 | Checked the owner of the Secret and added a task in the browser | Owner is `ExternalSecret`; the task was still there after a refresh |
+| 7 | Gave a test Pod read access to 1 S3 bucket | 3 allowed actions worked, 4 forbidden ones were denied; all cleaned up |
+
+### What I saw in Task 7 (29 Dec 2026)
+
+| Moment | `aws sts get-caller-identity` in the Pod |
+|---|---|
+| Before the association | ❌ `Unable to locate credentials` |
+| After the association + new Pod | ✅ `assumed-role/abhigna-prod-uploader` |
+
+| Action | Result |
+|---|---|
+| List the bucket, read `hello.txt` | ✅ |
+| Upload, delete, list all buckets, list secrets | ❌ `AccessDenied` |
+
+**Interview line:** "I moved DB passwords from a hand-made Kubernetes Secret to AWS Secrets Manager, synced by External Secrets Operator through EKS Pod Identity, so there are no passwords in Git and no AWS keys in the cluster. I also proved least privilege: a test Pod could read one S3 bucket, while upload, delete and access to other services were denied."
