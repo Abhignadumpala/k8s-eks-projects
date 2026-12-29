@@ -612,13 +612,33 @@ kubectl get externalsecret -n three-tier
 
 > ✅ `mysql-secret   aws-secrets-manager   1h   SecretSynced   True`
 
+4) Wait until MySQL is ready with its new disk:
+
+```bash
+kubectl rollout status statefulset/mysql -n three-tier
+```
+
+5) Restart the backend, so its Pods read the **new** password:
+
+```bash
+kubectl rollout restart deploy/backend -n three-tier
+```
+
+> **Why:** the password is an env var, and env vars are read **only when a Pod starts**. Without this restart the backend stays `0/1` ([Troubleshooting #1](./TROUBLESHOOTING.md#1-backend-stays-01-after-the-password-change)).
+
+Wait for the new backend Pods:
+
+```bash
+kubectl rollout status deploy/backend -n three-tier
+```
+
 Are all the Pods running again?
 
 ```bash
 kubectl get pods -n three-tier
 ```
 
-> ✅ After 1–2 minutes all Pods are `1/1 Running`. The backend may restart once while MySQL starts: that's fine.
+> ✅ All Pods are `1/1 Running`, and the backend Pods have new names.
 
 ---
 
@@ -859,6 +879,8 @@ aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT_ID:policy/abhigna-prod-
 ---
 
 ## Common problems
+
+> Real errors from my runs, with fixes: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md)
 
 | Symptom | Why | Fix |
 |---|---|---|
