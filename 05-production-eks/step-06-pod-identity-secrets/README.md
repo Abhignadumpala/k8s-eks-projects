@@ -33,6 +33,35 @@ Terraform (laptop)
 
 ## 1.1 Concepts
 
+### The big picture: what Terraform creates, what Helm installs
+
+**Definition:** **Terraform** creates the secret **in AWS** and the permission to read it. **Helm** installs **External Secrets Operator (ESO)**, the program **in the cluster** that fetches it.
+
+- **Terraform (Task 1):** 2 random passwords, 1 secret in Secrets Manager, an IAM role that can read only that secret, and the link from the role to ESO (Pod Identity association).
+- **Helm (Task 3):** ESO, a program with 3 Pods. It has **no passwords** inside it.
+- **Our YAML (Tasks 4–5):** tells ESO **where** to look and **which** secret to copy.
+
+**Analogy 🏦:** Secrets Manager is a **bank locker**, the IAM role is the **key**, and ESO is the **messenger** who uses the key to bring the password to your app.
+
+```
+Terraform ──► AWS Secrets Manager (2 passwords)          🏦 locker
+                      │
+                      │  ESO reads it with its IAM role  🔑 key + 🏃 messenger  ◄── Helm installs ESO
+                      ▼
+              Kubernetes Secret "mysql-secret"
+                      │
+                      ▼
+              MySQL and backend Pods
+```
+
+| ESO Pod | Job |
+|---|---|
+| `external-secrets` | Reads the secret from AWS and creates the Kubernetes Secret |
+| `external-secrets-webhook` | Checks that our ESO YAML is valid |
+| `external-secrets-cert-controller` | Manages the webhook's TLS certificates |
+
+> **Interview one-liner:** "Terraform generates the DB passwords and stores them in AWS Secrets Manager, and External Secrets Operator syncs them into Kubernetes using Pod Identity, so there are no passwords in Git and no AWS keys in the cluster."
+
 ### The problem with Kubernetes Secrets
 
 **Definition:** **base64** is a way to **write** data with safe characters. It is **not encryption**: anyone can turn it back in one command (`base64 -d`).
