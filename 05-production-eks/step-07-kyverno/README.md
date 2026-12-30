@@ -787,3 +787,33 @@ If the webhook can't answer, requests are refused: safe, but Kyverno becomes cri
 
 **Q10. Why no CPU limit in the policy?**
 CPU limits throttle bursty apps even when the node is idle. Memory limits protect the node from out-of-memory problems; CPU requests are enough for scheduling and HPA.
+
+## 📝 Summary: what we did in Step 07 ✅
+
+**One line:** installed **Kyverno**, which now refuses Pods with untrusted registries, `:latest` tags, missing resources, AWS keys or **unsigned images**, and rolled out a new policy safely with **Audit → Deny**.
+
+```
+kubectl / Helm ──► API server ──► Kyverno ──┬── breaks a rule → ❌ denied, with the reason
+                                            └── signed + clean → ✅ Pod created
+```
+
+| Task | What we did | Result |
+|---|---|---|
+| 1 | `enable_kyverno_ecr = true`, `terraform apply` | 3 added: role, policy, Pod Identity association |
+| 2 | Installed Kyverno 1.20 with Helm | 4 controllers Running |
+| 3 | Applied the 4 rule policies | All `READY true` |
+| 4 | Tested them with bad Pods | Bad ones denied, good one created, frontend restarted fine |
+| 5 | Added my Cosign public key and applied the signature policy | Signed backend rolled out ([Troubleshooting #1](./TROUBLESHOOTING.md#1-public-key-pasted-with-one-extra-space)) |
+| 6 | Pushed an unsigned image and tried to run it | Unsigned denied, signed `v1` allowed ([Troubleshooting #2](./TROUBLESHOOTING.md#2-policy-reports-show-error-1)) |
+| 7 | Rolled out a policy: Audit → fix → Deny | See below |
+
+### What I saw in Task 7 (30 Dec 2026)
+
+| Mode | Pod | Result |
+|---|---|---|
+| Audit | `legacy-app`, `legacy-app-2` (bad) | ✅ Allowed in, but the report says `FAIL 1` for each |
+| Audit | `fixed-app` | ✅ `PASS 1`, `FAIL 0` |
+| Deny | `legacy-app-3` (bad) | ❌ `Do not put static AWS access keys in Pods. Use EKS Pod Identity.` |
+| Deny | `fixed-app` | ✅ Still running |
+
+**Interview line:** "I used Kyverno admission policies on EKS to block untrusted registries, `latest` tags, missing resources, static AWS keys and images not signed with our Cosign key. I tested a new policy in Audit mode first, fixed what the report showed, and only then switched it to Deny."
