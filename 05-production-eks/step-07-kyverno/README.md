@@ -2,45 +2,35 @@
 
 [⬅ Back to the project overview](../README.md) · [⬅ Step 06](../step-06-pod-identity-secrets/README.md) · [Step 08 ➡](../step-08-istio-mtls/README.md)
 
-## 📝 Simple summary
-
-**Definition:** **Kyverno** is a **policy engine for Kubernetes**. It checks every new Pod in the app's namespace **before** it's created. If the Pod breaks a rule, it's refused.
-
-1. **Gave Kyverno access to ECR:** Terraform created an IAM role and a Pod Identity association, so Kyverno can read the image signatures.
-2. **Installed Kyverno** with Helm.
-3. **Added 4 rules:**
-   - Only trusted registries
-   - No `:latest` tag
-   - CPU and memory requests, plus a memory limit, are required
-   - No AWS keys inside Pods
-4. **Tested the rules:** bad Pods were denied, and the good one was created.
-5. **Added the signature rule:** Kyverno has my Cosign public key, so the app images must be signed by me.
-6. **Tested signatures:** the unsigned image was denied ❌, and the signed `v1` was allowed ✅.
-7. **Rolled out a new rule safely:**
-   - **Audit:** only reports problems and blocks nothing
-   - **Fix:** replaced the bad Pods with a good one
-   - **Deny:** now really blocks bad Pods
-
-**How it connects to earlier steps:** in Step 02 I **signed** the images. In Step 07 the cluster **checks** that signature.
-
-**Interview line:** "I used Kyverno on EKS to allow only trusted, signed images with proper resource settings and no AWS keys. I rolled out new policies in Audit mode first, then switched to Deny."
-
----
-
 ## What you will build in this step
 
-**Automatic rules** that check every Pod **before** it is created in the app namespace. A Pod that breaks a rule is refused, with a clear message.
+**Definition:** **Kyverno** is a **policy engine for Kubernetes**. It checks every new Pod in the app's namespace **before** it's created. If the Pod breaks a rule, it's refused, with a clear message.
 
 ```
 kubectl / Helm / Argo CD ──► API server ──► Kyverno admission webhook (system nodes)
                                               │ checks 5 rules for namespace three-tier
-                                              ├── ❌ image not from our ECR              → DENY
+                                              ├── ❌ image from an untrusted registry    → DENY
                                               ├── ❌ tag :latest or no tag               → DENY
-                                              ├── ❌ no CPU/memory requests or limits    → DENY
+                                              ├── ❌ no CPU/memory requests or no memory limit → DENY
                                               ├── ❌ AWS access keys in env vars         → DENY
                                               ├── ❌ app image not signed with OUR key   → DENY   (reads ECR with Pod Identity)
                                               └── ✅ all good → Pod is created
 ```
+
+**The steps in short:**
+
+1. **Give Kyverno access to ECR:** Terraform creates an IAM role and a Pod Identity association, so Kyverno can read the image signatures.
+2. **Install Kyverno** with Helm.
+3. **Add 4 rules:** trusted registries, no `:latest`, resources required, no AWS keys.
+4. **Test the rules:** bad Pods are denied, and a good one is created.
+5. **Add the signature rule:** Kyverno gets your Cosign public key, so the app images must be signed by you.
+6. **Test signatures:** an unsigned image is denied ❌, and the signed `v1` is allowed ✅.
+7. **Roll out a new rule safely:**
+   - **Audit:** only reports problems and blocks nothing
+   - **Fix:** replace the bad Pods with a good one
+   - **Deny:** now really blocks bad Pods
+
+**How it connects to earlier steps:** in Step 02 you **signed** the images. In Step 07 the cluster **checks** that signature.
 
 | Item | Value |
 |---|---|
@@ -49,6 +39,8 @@ kubectl / Helm / Argo CD ──► API server ──► Kyverno admission webhoo
 | New AWS resources | 1 IAM role + Pod Identity association (Kyverno reads ECR) |
 | Kyverno | v1.20 (chart 3.10.0), new **CEL** policy types |
 | Time | ~65 min |
+
+**Interview line:** "I used Kyverno on EKS to allow only trusted, signed images with proper resource settings and no AWS keys. I rolled out new policies in Audit mode first, then switched to Deny."
 
 ---
 
