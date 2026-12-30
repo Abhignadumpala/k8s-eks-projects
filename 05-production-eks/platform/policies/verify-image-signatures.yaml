@@ -40,7 +40,8 @@ spec:
         key:
           data: |
             -----BEGIN PUBLIC KEY-----
-            PASTE-THE-MIDDLE-LINES-OF-YOUR-cosign.pub-HERE
+            MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsKI4W9mGU3KA2y8IpiBn+YdDsjg3
+            txsaIJSyL6hWj3Vai2KglexoUsEmEGcQ7i7yr52ZnjAGIxDJmkbhBof5bw==
             -----END PUBLIC KEY-----
   validations:
     - expression: >-
