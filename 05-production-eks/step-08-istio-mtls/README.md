@@ -4,7 +4,9 @@
 
 ## What you will build in this step
 
-All traffic **between** the app's services is **encrypted (mTLS)** and **allowed only on the right path**: frontend → backend → mysql. Anything else is refused, even from inside the cluster.
+**Definition:** **Istio** is a **service mesh**: it encrypts the traffic between Pods and controls which Pod may call which, **without changing the app code**.
+
+All traffic **between** the app's services becomes **encrypted (mTLS)** and **allowed only on the right path**: frontend → backend → mysql. Anything else is refused, even from inside the cluster.
 
 ```
 ALB ──plain HTTP──► frontend ══mTLS══► backend ══mTLS══► mysql
@@ -17,6 +19,16 @@ ALB ──plain HTTP──► frontend ══mTLS══► backend ══mTLS═
  How: ztunnel (DaemonSet, one per node) encrypts and checks every connection. No sidecars.
 ```
 
+**The steps in short:**
+
+1. **Prove the problem:** an "attacker" Pod in another namespace reads the tasks and reaches MySQL.
+2. **Install Istio** with Helm: base, istiod, CNI agent, ztunnel.
+3. **Add the app to the mesh** with one namespace label. No Pod restarts.
+4. **Turn on the rules:** STRICT mTLS (PeerAuthentication) and allow-lists (AuthorizationPolicy).
+5. **Run the same attacks again:** they're blocked ❌, and the real app still works ✅.
+
+**How it connects to earlier steps:** in Step 07 Kyverno checks a Pod **before it's created**. In Step 08 Istio protects its traffic **while it runs**.
+
 | Item | Value |
 |---|---|
 | Needs | Steps 03–07 |
@@ -24,6 +36,8 @@ ALB ──plain HTTP──► frontend ══mTLS══► backend ══mTLS═
 | Istio | **1.31.4**, **ambient** mode (supports Kubernetes 1.36) |
 | New AWS resources | none |
 | Time | ~45 min |
+
+**Interview line:** "I used Istio ambient mode on EKS to encrypt traffic between services with mTLS and to allow only frontend → backend → database. I proved it by running the same attacks before and after the rules."
 
 ---
 
@@ -475,11 +489,13 @@ kubectl exec -n three-tier deploy/frontend -- sh -c 'nc -w 3 mysql 3306 </dev/nu
 
 > ✅ Prints nothing: only `sa/backend` is allowed. (Before Task 4 the same command printed the greeting.)
 
-See ztunnel deciding (look for `RBAC` / `denied` lines):
+See the blocked calls in the ztunnel logs:
 
 ```bash
-kubectl logs -n istio-system -l app=ztunnel --tail=50 | grep -i -E "deny|denied|rbac" | tail -5
+kubectl logs -n istio-system -l app=ztunnel --tail=500 | grep "policy rejection" | tail -5
 ```
+
+> ✅ Each line shows who called (`src.workload`), what they called (`dst.service`) and why it was refused (`error=`).
 
 Clean up the test namespace:
 
@@ -524,3 +540,29 @@ It receives traffic from the ALB, which is outside the mesh. Protect that hop wi
 
 **Q6. NetworkPolicy or Istio?**
 NetworkPolicy filters by IP/labels at L3/L4; Istio adds encryption and identity-based rules. Use both for defence in depth.
+
+## 📝 Summary: what we did in Step 08 ✅
+
+| Task | What we did | Result |
+|---|---|---|
+| 1 | Called the backend and MySQL from an attacker Pod | Both answered: traffic was wide open |
+| 2 | Installed Istio 1.31.4 (ambient) with Helm | 9 Pods Running: 1 istiod, 4 istio-cni, 4 ztunnel |
+| 3 | Labeled the namespace `istio.io/dataplane-mode=ambient` | 5 Pods joined the mesh with 0 restarts |
+| 4 | `helm upgrade ... --set mesh.enabled=true` | 2 PeerAuthentications (STRICT), 2 AuthorizationPolicies (ALLOW) |
+| 5 | Ran the same attacks again | All blocked; the app still worked |
+
+### What I saw (30 Dec 2026)
+
+| Test | Before the rules | After the rules |
+|---|---|---|
+| App through the ALB | ✅ Works | ✅ Works |
+| Attacker → backend | Read `my secret task` | ❌ `Connection reset by peer` |
+| Attacker → MySQL | Got the greeting `8.4.13` | ❌ Nothing |
+| Frontend → MySQL | Got the greeting `8.4.13` | ❌ Nothing |
+
+### Why each call was refused (ztunnel logs)
+
+| Caller | Log says | Meaning |
+|---|---|---|
+| Attacker | `explicitly denied by: istio-system/istio_converted_static_strict` | Not in the mesh, so no mTLS and no identity → refused by **STRICT** |
+| Frontend | `allow policies exist, but none allowed` | Valid identity (`sa/frontend`), but not on MySQL's list → refused by the **AuthorizationPolicy** |
