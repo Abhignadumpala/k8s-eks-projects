@@ -4,7 +4,9 @@
 
 ## What you will build in this step
 
-An app that **keeps running** when a Pod crashes, a node is drained or traffic jumps, and a cluster that **adds and removes nodes by itself** (Spot first, to save money).
+**Definition:** **high availability (HA)** means the app **keeps working** when a Pod crashes, a node goes down or traffic suddenly grows.
+
+You build an app that **keeps running** when a Pod crashes, a node is drained or traffic jumps, and a cluster that **adds and removes nodes by itself** (Spot first, to save money).
 
 ```
             more traffic                         Pods don't fit                  load gone
@@ -15,12 +17,26 @@ users ───────────────────► HPA: 2 → 6 
  Pods spread over AZs/nodes   ──► one AZ or node fails ──► the other copies keep serving
 ```
 
+**The steps in short:**
+
+1. **Look at what we already have:** 2 copies of the frontend and backend on different nodes, and a PDB for each.
+2. **Give Karpenter access to AWS:** Terraform creates its IAM roles and an SQS queue for Spot warnings.
+3. **Install metrics-server and turn on HPA:** metrics-server measures CPU, and HPA uses it to decide how many Pods to run.
+4. **Load test:** fake users call the app non-stop. CPU goes above 60%, so HPA adds Pods (backend: **2 → 7**).
+5. **Install Karpenter** with a NodePool: which nodes it may launch, and the maximum size.
+6. **Test Karpenter:** Pods that don't fit stay `Pending`, so Karpenter adds nodes (**4 → 7**). When the Pods are gone, it deletes them (back to **4**).
+7. **Drain a node**, like in an EKS upgrade: its Pods move to another node and the app stays up.
+
+**How it connects to earlier steps:** Steps 04–08 made the app **secure**. Step 09 makes it **stay up** and scale by itself.
+
 | Item | Value |
 |---|---|
 | Needs | Steps 03–08 |
 | Runs on | 💻 Laptop (Terraform) + 🖥️ Bastion |
 | New AWS resources | Karpenter IAM roles, SQS queue, EventBridge rules (cents); Spot nodes while testing |
 | Time | ~60 min |
+
+**Interview line:** "I made the app highly available on EKS with replicas spread across AZs, PDBs, HPA for Pods and Karpenter for nodes. In a load test, HPA scaled the backend from 2 to 7 Pods in about 90 seconds, and Karpenter added 3 nodes for Pending Pods and removed them when they were empty."
 
 ---
 
