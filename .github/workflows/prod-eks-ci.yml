@@ -1,0 +1,152 @@
+name: prod-eks CI - build, sign, push, deploy staging, open prod PR
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "05-production-eks/app/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read        # pushes use the deploy key, not GITHUB_TOKEN
+  id-token: write       # get the GitHub OIDC token for AWS
+  pull-requests: write  # open the promotion PR
+
+env:
+  AWS_REGION: eu-north-1
+  APP_DIR: 05-production-eks/app
+
+concurrency:
+  group: prod-eks-ci
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 05-production-eks/app/backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 05-production-eks/app/backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  build-scan-sign-push:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [frontend, backend]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image tag = short commit SHA
+        run: echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: AWS credentials via OIDC (no keys)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set image name
+        run: echo "IMAGE=${{ steps.ecr.outputs.registry }}/prod-${{ matrix.service }}:${TAG}" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: docker build --provenance=false -t "$IMAGE" "${APP_DIR}/${{ matrix.service }}"
+
+      - name: Trivy scan (fail on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Push
+        run: docker push "$IMAGE"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: v3.1.4
+
+      - name: Sign the pushed digest
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          DIGEST_REF=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE")
+          echo "Signing $DIGEST_REF"
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "$DIGEST_REF"
+
+  deploy-staging:
+    needs: build-scan-sign-push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          ssh-key: ${{ secrets.DEPLOY_KEY }}   # the deploy key may bypass the main ruleset
+
+      - name: Image tag = short commit SHA
+        run: echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Set the new tags in gitops/values-staging.yaml
+        run: |
+          yq -i '.frontend.image.tag = strenv(TAG) | .backend.image.tag = strenv(TAG)' 05-production-eks/gitops/values-staging.yaml
+          git diff
+
+      - name: Commit and push to main
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "staging: deploy three-tier ${TAG}" || echo "Staging already has ${TAG}"
+          git push origin HEAD:main
+
+  open-prod-pr:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main                            # includes the staging commit from the job before
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+
+      - name: Image tag = short commit SHA
+        run: echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Put the SAME tags in gitops/values-prod.yaml on branch promote-prod
+        run: |
+          git switch -C promote-prod
+          yq -i '.frontend.image.tag = strenv(TAG) | .backend.image.tag = strenv(TAG)' 05-production-eks/gitops/values-prod.yaml
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "prod: deploy three-tier ${TAG}"
+          git push --force origin promote-prod
+
+      - name: Open the promotion PR (or update the open one)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="prod: deploy three-tier ${TAG}"
+          BODY="Promote image tag \`${TAG}\` (already running in staging) to production.
+
+          Before you approve:
+          - [ ] Staging Pods are Running on \`${TAG}\`
+          - [ ] The staging health check answers
+          After merge, Argo CD starts the backend canary: promote it with \`kubectl argo rollouts promote backend -n three-tier\`."
+          if [ "$(gh pr view promote-prod --json state -q .state 2>/dev/null)" = "OPEN" ]; then
+            gh pr edit promote-prod --title "$TITLE" --body "$BODY"
+          else
+            gh pr create --base main --head promote-prod --title "$TITLE" --body "$BODY"
+          fi

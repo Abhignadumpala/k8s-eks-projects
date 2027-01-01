@@ -1,0 +1,77 @@
+name: prod-eks PR checks - test, build, scan, chart
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [promote-prod]   # the bot's promotion branch (see workflow 2)
+
+permissions:
+  contents: read               # read the code only: no AWS, no push
+
+env:
+  APP_DIR: 05-production-eks/app
+  CHART_DIR: 05-production-eks/helm/three-tier
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 05-production-eks/app/backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 05-production-eks/app/backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  build-scan:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [frontend, backend]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build (stays on the runner, never pushed)
+        run: docker build -t "pr-${{ matrix.service }}:${{ github.sha }}" "${APP_DIR}/${{ matrix.service }}"
+
+      - name: Trivy scan (fail on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: pr-${{ matrix.service }}:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+
+      - name: Lint the chart and render it for staging and prod
+        run: |
+          helm lint "$CHART_DIR"
+          for env in staging prod; do
+            helm template three-tier "$CHART_DIR" \
+              -f "05-production-eks/gitops/values-${env}.yaml" \
+              --set global.registry=111111111111.dkr.ecr.eu-north-1.amazonaws.com > /dev/null
+            echo "values-${env}.yaml renders OK"
+          done
+
+  pr-checks:
+    if: always()
+    needs: [test, build-scan, chart]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All checks must pass
+        run: |
+          test "${{ needs.test.result }}" = success
+          test "${{ needs.build-scan.result }}" = success
+          test "${{ needs.chart.result }}" = success
