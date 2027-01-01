@@ -678,7 +678,7 @@ jobs:
         run: docker push "$IMAGE"
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v4
+        uses: sigstore/cosign-installer@v4.1.4
         with:
           cosign-release: v3.1.4
 
