@@ -9,18 +9,23 @@
 
 frontend:
   image:
-    tag: 03b9456
+    tag: v1
+
 backend:
   image:
-    tag: 03b9456
+    tag: v1
   rollout:
-    enabled: true # Step 10: canary with Argo Rollouts
+    enabled: true          # Step 10: canary with Argo Rollouts
+
 externalSecret:
-  enabled: true # Step 06: passwords from AWS Secrets Manager
+  enabled: true            # Step 06: passwords from AWS Secrets Manager
+
 mesh:
-  enabled: true # Step 08: Istio mTLS + allow-lists
+  enabled: true            # Step 08: Istio mTLS + allow-lists
+
 autoscaling:
-  enabled: true # Step 09: HPA
+  enabled: true            # Step 09: HPA
+
 metrics:
   serviceMonitor:
-    enabled: false # Step 11: set to true with a Git commit
+    enabled: false         # Step 11: set to true with a Git commit
