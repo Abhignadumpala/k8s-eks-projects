@@ -11,35 +11,27 @@
 
 frontend:
   image:
-    tag: v1
+    tag: 03b9456
   replicas: 1
-
 backend:
   image:
-    tag: v1
+    tag: 03b9456
   replicas: 1
   rollout:
-    enabled: false         # staging uses a normal rolling update
-
+    enabled: false # staging uses a normal rolling update
 mysql:
   storage:
     size: 1Gi
-
 externalSecret:
-  enabled: true            # lab: same Secrets Manager secret as prod (real life: its own secret)
-
+  enabled: true # lab: same Secrets Manager secret as prod (real life: its own secret)
 ingress:
-  enabled: false           # no second ALB: test staging with kubectl (Task 7)
-
+  enabled: false # no second ALB: test staging with kubectl (Task 7)
 storageClass:
-  create: false            # the gp3 StorageClass is cluster-wide: the prod app creates it
-
+  create: false # the gp3 StorageClass is cluster-wide: the prod app creates it
 mesh:
-  enabled: true            # same mTLS + allow-lists as prod
-
+  enabled: true # same mTLS + allow-lists as prod
 autoscaling:
   enabled: false
-
 metrics:
   serviceMonitor:
     enabled: false
